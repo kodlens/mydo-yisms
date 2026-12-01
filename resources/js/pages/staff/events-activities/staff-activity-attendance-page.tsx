@@ -9,20 +9,26 @@ import AttendanceStatsBar, {
 } from '@/components/events-activities/staff/partials/attendance-stats-bar';
 import ManualCodeEntry from '@/components/events-activities/staff/partials/manual-code-entry';
 import QrScanner from '@/components/events-activities/staff/partials/qr-scanner';
+import YouthAttendanceBrowser from '@/components/events-activities/staff/partials/youth-attendance-browser';
 import StaffAuthLayout from '@/layouts/staff-auth-layout';
 import { SharedData } from '@/types';
-import { Head, Link } from '@inertiajs/react';
-import { useQuery } from '@tanstack/react-query';
-import { App, Button, Segmented, Space, Tag } from 'antd';
+import { Head, Link, router } from '@inertiajs/react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { App, Button, Dropdown, Segmented, Tag } from 'antd';
 import axios from 'axios';
 import {
   ArrowLeft,
   CalendarDays,
   Camera,
+  CheckCircle2,
+  ChevronDown,
   Keyboard,
   MapPin,
+  Printer,
   RefreshCw,
+  UserPlus,
   Users,
+  XCircle,
 } from 'lucide-react';
 import { ReactElement, ReactNode, useState } from 'react';
 
@@ -46,6 +52,7 @@ type Props = {
 
 const StaffActivityAttendancePage = ({ activity, initialSummary }: Props) => {
   const { notification } = App.useApp();
+  const queryClient = useQueryClient();
 
   const [inputMode, setInputMode] = useState<'qr' | 'manual'>('qr');
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -104,6 +111,7 @@ const StaffActivityAttendancePage = ({ activity, initialSummary }: Props) => {
       if (response.data.success) {
         setConfirmation(response.data.data);
         refetch();
+        queryClient.invalidateQueries({ queryKey: ['staff-activity-youth-directory', activity.id] });
       }
     } catch (err: any) {
       const msg =
@@ -129,6 +137,7 @@ const StaffActivityAttendancePage = ({ activity, initialSummary }: Props) => {
       }
     );
     refetch();
+    queryClient.invalidateQueries({ queryKey: ['staff-activity-youth-directory', activity.id] });
   };
 
   const formatSchedule = (startsAt?: string | null, endsAt?: string | null) => {
@@ -184,7 +193,55 @@ const StaffActivityAttendancePage = ({ activity, initialSummary }: Props) => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href="#youth-attendance-browser"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+            >
+              <UserPlus className="h-4 w-4 text-emerald-700" />
+              <span>Browse &amp; Add Youth</span>
+            </a>
+
+            <Dropdown
+              trigger={['click']}
+              placement="bottomRight"
+              menu={{
+                items: [
+                  {
+                    key: 'print-all',
+                    icon: <Users size={15} />,
+                    label: `Print All Youth Attendance (${summary.approved_registrations_count})`,
+                    onClick: () =>
+                      router.visit(`/staff/events-activities/${activity.id}/attendance/print?filter=all`),
+                  },
+                  {
+                    key: 'print-attended',
+                    icon: <CheckCircle2 size={15} className="text-emerald-600" />,
+                    label: `Print Youth Who Attended (${summary.attended_count})`,
+                    onClick: () =>
+                      router.visit(`/staff/events-activities/${activity.id}/attendance/print?filter=attended`),
+                  },
+                  {
+                    key: 'print-unattended',
+                    icon: <XCircle size={15} className="text-rose-600" />,
+                    label: `Print Youth Who Did Not Attend (${summary.unattended_count})`,
+                    onClick: () =>
+                      router.visit(`/staff/events-activities/${activity.id}/attendance/print?filter=unattended`),
+                  },
+                ],
+              }}
+            >
+              <Button
+                type="primary"
+                icon={<Printer className="h-3.5 w-3.5" />}
+                className="!bg-emerald-700 hover:!bg-emerald-800 text-xs font-semibold"
+              >
+                <span className="inline-flex items-center gap-1">
+                  Print Attendance <ChevronDown size={13} />
+                </span>
+              </Button>
+            </Dropdown>
+
             <Link
               href={`/staff/events-activities/${activity.id}/participants`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
@@ -305,6 +362,13 @@ const StaffActivityAttendancePage = ({ activity, initialSummary }: Props) => {
             />
           </div>
         </div>
+
+        {/* Full-Width Browse Youth Directory & Manual Attendance Manager */}
+        <YouthAttendanceBrowser
+          activityId={activity.id}
+          activityStatus={activity.status}
+          onChanged={() => refetch()}
+        />
       </div>
     </>
   );

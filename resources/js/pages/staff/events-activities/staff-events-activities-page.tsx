@@ -6,7 +6,7 @@ import { Head, router } from '@inertiajs/react';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Dropdown, Empty, Image, Input, MenuProps, Modal, Pagination, Segmented, Skeleton, Space, Table, Tag, Tooltip } from 'antd';
 import axios from 'axios';
-import { CalendarDays, Camera, Copy, MapPin, MoreHorizontal, Pencil, Plus, QrCode, RefreshCw, SearchX, ShieldCheck, Star, Trash2, TriangleAlert, Users } from 'lucide-react';
+import { CalendarDays, Camera, CheckCircle2, Copy, MapPin, MoreHorizontal, Pencil, Plus, Printer, QrCode, RefreshCw, SearchX, ShieldCheck, Star, Trash2, TriangleAlert, Users, XCircle } from 'lucide-react';
 import { ReactElement, ReactNode, useEffect, useMemo, useState } from 'react';
 
 type SkEvidenceSubmission = {
@@ -593,6 +593,34 @@ const StaffEventsActivitiesPage = () => {
                                                             key: `staff.events-activities.attendance.${row.id}`,
                                                             icon: <QrCode size={15} />,
                                                             onClick: () => router.visit(`/staff/events-activities/${row.id}/attendance`),
+                                                        },
+                                                        {
+                                                            label: 'Print Youth Attendance',
+                                                            key: `staff.events-activities.print.${row.id}`,
+                                                            icon: <Printer size={15} />,
+                                                            children: [
+                                                                {
+                                                                    label: 'All Youth Attendance',
+                                                                    key: `staff.events-activities.print-all.${row.id}`,
+                                                                    icon: <Users size={14} />,
+                                                                    onClick: () =>
+                                                                        router.visit(`/staff/events-activities/${row.id}/attendance/print?filter=all`),
+                                                                },
+                                                                {
+                                                                    label: 'Youth Who Attended',
+                                                                    key: `staff.events-activities.print-attended.${row.id}`,
+                                                                    icon: <CheckCircle2 size={14} className="text-emerald-600" />,
+                                                                    onClick: () =>
+                                                                        router.visit(`/staff/events-activities/${row.id}/attendance/print?filter=attended`),
+                                                                },
+                                                                {
+                                                                    label: 'Youth Who Did Not Attend',
+                                                                    key: `staff.events-activities.print-unattended.${row.id}`,
+                                                                    icon: <XCircle size={14} className="text-rose-600" />,
+                                                                    onClick: () =>
+                                                                        router.visit(`/staff/events-activities/${row.id}/attendance/print?filter=unattended`),
+                                                                },
+                                                            ],
                                                         },
                                                         {
                                                             label: row.pending_registrations_count

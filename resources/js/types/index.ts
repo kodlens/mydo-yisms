@@ -65,7 +65,7 @@ export interface User {
 
 export interface Youth extends User {
     id: number;
-    role?: 'youth' | 'sk' | string | null;
+    role?: 'youth' | 'sk' | string;
     sk_position?: string | null;
     reference_code?: string | null;
     birth_date?: string | null;
