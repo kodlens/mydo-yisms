@@ -63,6 +63,8 @@ type Props = {
   /** Once the event is over, adding youth or marking them present is blocked. */
   hasEnded?: boolean;
   onChanged?: () => void;
+  /** URL prefix of the console using this panel: '/staff' (default) or '/admin'. */
+  basePath?: '/staff' | '/admin';
 };
 
 export default function YouthAttendanceBrowser({
@@ -70,6 +72,7 @@ export default function YouthAttendanceBrowser({
   activityStatus,
   hasEnded = false,
   onChanged,
+  basePath = '/staff',
 }: Props) {
   const { notification } = App.useApp();
   const queryClient = useQueryClient();
@@ -93,10 +96,10 @@ export default function YouthAttendanceBrowser({
   }, [searchInput]);
 
   const { data, isFetching, refetch } = useQuery({
-    queryKey: ['staff-activity-youth-directory', activityId, search, filter, page, perPage],
+    queryKey: [`${basePath.slice(1)}-activity-youth-directory`, activityId, search, filter, page, perPage],
     queryFn: async () => {
       const response = await axios.get<DirectoryResponse>(
-        `/staff/events-activities/${activityId}/attendance/youth-directory`,
+        `${basePath}/events-activities/${activityId}/attendance/youth-directory`,
         {
           params: {
             search,
@@ -116,7 +119,7 @@ export default function YouthAttendanceBrowser({
   const refreshAll = async () => {
     await Promise.all([
       refetch(),
-      queryClient.invalidateQueries({ queryKey: ['staff-activity-attendance', activityId] }),
+      queryClient.invalidateQueries({ queryKey: [`${basePath.slice(1)}-activity-attendance`, activityId] }),
     ]);
     onChanged?.();
   };
@@ -125,7 +128,7 @@ export default function YouthAttendanceBrowser({
     setLoadingYouthId(youth.id);
     try {
       const res = await axios.post(
-        `/staff/events-activities/${activityId}/attendance/youth/${youth.id}/add`,
+        `${basePath}/events-activities/${activityId}/attendance/youth/${youth.id}/add`,
         { mode }
       );
       if (res.data?.success) {
@@ -154,7 +157,7 @@ export default function YouthAttendanceBrowser({
     setLoadingYouthId(youth.id);
     try {
       const res = await axios.delete(
-        `/staff/events-activities/${activityId}/attendance/youth/${youth.id}/remove`,
+        `${basePath}/events-activities/${activityId}/attendance/youth/${youth.id}/remove`,
         {
           data: { scope },
         }

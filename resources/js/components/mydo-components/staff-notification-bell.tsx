@@ -26,7 +26,21 @@ export interface AppNotification {
   timestamp?: string;
 }
 
-export default function StaffNotificationBell() {
+/**
+ * Header bell for the staff and admin consoles. `area` picks the console's
+ * notification routes and where a scholarship application link opens.
+ */
+export default function StaffNotificationBell({ area = 'staff' }: { area?: 'staff' | 'admin' }) {
+  // Application links point at the console the bell is in.
+  const linkFor = (data: AppNotification['data']) => {
+    if (data?.application_id) {
+      return area === 'admin'
+        ? route('admin.applicants.show', data.application_id)
+        : route('staff.scholarship-applicants.show', data.application_id);
+    }
+    return data?.url;
+  };
+
   const { notification: antdNotification } = App.useApp();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -37,7 +51,7 @@ export default function StaffNotificationBell() {
     try {
       setLoading(true);
       const res = await axios.get<{ unread_count: number; notifications: AppNotification[] }>(
-        route('staff.notifications.index')
+        route(`${area}.notifications.index`)
       );
       setUnreadCount(res.data.unread_count ?? 0);
       setNotifications(res.data.notifications ?? []);
@@ -97,7 +111,7 @@ export default function StaffNotificationBell() {
   const handleNotificationClick = async (notif: AppNotification) => {
     if (!notif.read) {
       try {
-        await axios.post(route('staff.notifications.mark-as-read', notif.id));
+        await axios.post(route(`${area}.notifications.mark-as-read`, notif.id));
         setNotifications((prev) =>
           prev.map((item) => (item.id === notif.id ? { ...item, read: true } : item))
         );
@@ -109,14 +123,15 @@ export default function StaffNotificationBell() {
 
     setOpen(false);
 
-    if (notif.data?.url) {
-      router.visit(notif.data.url);
+    const url = linkFor(notif.data);
+    if (url) {
+      router.visit(url);
     }
   };
 
   const handleMarkAllRead = async () => {
     try {
-      await axios.post(route('staff.notifications.mark-all-read'));
+      await axios.post(route(`${area}.notifications.mark-all-read`));
       setNotifications((prev) => prev.map((item) => ({ ...item, read: true })));
       setUnreadCount(0);
     } catch {

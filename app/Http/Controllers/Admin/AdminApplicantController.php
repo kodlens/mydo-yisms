@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Events\ScholarshipApplicationStatusEvent;
 use App\Http\Controllers\Controller;
 use App\Models\ScholarshipApplication;
+use App\Notifications\ScholarshipApplicationStatusNotification;
 use App\Services\ActivityLogger;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
@@ -68,6 +71,23 @@ class AdminApplicantController extends Controller
             'rejection_reason' => ['required_if:registration_status,rejected', 'nullable', 'string', 'max:2000'],
         ]);
 
+        // A youth may be an approved beneficiary of one scholarship only (same rule as the staff console).
+        if ($validated['registration_status'] === 'approved') {
+            $alreadyApproved = ScholarshipApplication::with('scholarshipType')
+                ->where('youth_profile_id', $applicant->youth_profile_id)
+                ->where('id', '!=', $applicant->id)
+                ->where('status', 'approved')
+                ->first();
+
+            if ($alreadyApproved) {
+                $existingScholarship = $alreadyApproved->scholarshipType?->scholarship ?? 'another scholarship program';
+
+                return back()->withErrors([
+                    'registration_status' => "This applicant is already an approved beneficiary of {$existingScholarship}.",
+                ]);
+            }
+        }
+
         $oldStatus = $applicant->status;
         $applicant->forceFill([
             'status' => $validated['registration_status'],
@@ -86,6 +106,18 @@ class AdminApplicantController extends Controller
             ['status' => $validated['registration_status'], 'rejection_reason' => $applicant->rejection_reason],
             ['scholarship_application_id' => $applicant->id]
         );
+
+        // Tell the youth the outcome, as the staff console does.
+        $freshApplicant = $applicant->fresh(['youthProfile', 'scholarshipType']);
+        if ($freshApplicant->youthProfile && in_array($validated['registration_status'], ['approved', 'rejected'], true)) {
+            $freshApplicant->youthProfile->notify(new ScholarshipApplicationStatusNotification($freshApplicant));
+
+            try {
+                event(new ScholarshipApplicationStatusEvent($freshApplicant));
+            } catch (\Throwable $e) {
+                Log::warning('Failed to broadcast ScholarshipApplicationStatusEvent: ' . $e->getMessage());
+            }
+        }
 
         return back()->with('status', 'Applicant status updated.');
     }

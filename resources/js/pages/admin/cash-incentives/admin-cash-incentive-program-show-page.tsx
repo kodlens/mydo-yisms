@@ -1,18 +1,23 @@
-import AdminBeneficiarySelectionDrawer from '@/components/cash-incentives/admin/partials/admin-beneficiary-selection-drawer';
-import AdminCashReleaseModal from '@/components/cash-incentives/admin/partials/admin-cash-release-modal';
-import AdminDistributionBarangayTable from '@/components/cash-incentives/admin/partials/admin-distribution-barangay-table';
-import AdminDistributionEducationTable from '@/components/cash-incentives/admin/partials/admin-distribution-education-table';
-import AdminIndividualBeneficiaryLedgerModal from '@/components/cash-incentives/admin/partials/admin-individual-beneficiary-ledger-modal';
-import AdminProgramBudgetStatsBar from '@/components/cash-incentives/admin/partials/admin-program-budget-stats-bar';
-import AdminProgramCreateEditModal from '@/components/cash-incentives/admin/partials/admin-program-create-edit-modal';
+import CashReleaseModal from '@/components/cash-incentives/admin/partials/admin-cash-release-modal';
+import type { ReleaseRecipient } from '@/components/cash-incentives/staff/partials/cash-release-modal';
+import DistributionBarangayTable from '@/components/cash-incentives/admin/partials/admin-distribution-barangay-table';
+import DistributionEducationTable from '@/components/cash-incentives/admin/partials/admin-distribution-education-table';
+import IndividualBeneficiaryLedgerModal from '@/components/cash-incentives/admin/partials/admin-individual-beneficiary-ledger-modal';
+import ProgramBudgetStatsBar from '@/components/cash-incentives/admin/partials/admin-program-budget-stats-bar';
+import ProgramCreateEditModal from '@/components/cash-incentives/admin/partials/admin-program-create-edit-modal';
 import { ReleaseStatusBadge } from '@/components/cash-incentives/admin/partials/admin-release-status-badge';
+import YouthEventValidationModal from '@/components/cash-incentives/youth-event-validation-modal';
 import AdminAuthLayout from '@/layouts/admin-auth-layout';
 import {
   CashIncentiveBeneficiary,
   CashIncentiveProgram,
   CashIncentiveProgramSummary,
+  ProgramStudentRow,
+  ProgramStudentsResponse,
 } from '@/types/cash-incentive';
 import { Head, Link, router } from '@inertiajs/react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import axios from 'axios';
 import {
   Avatar,
   Button,
@@ -21,6 +26,7 @@ import {
   Input,
   Modal,
   Select,
+  Spin,
   Table,
   Tabs,
   Tag,
@@ -29,33 +35,34 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import {
   ArrowLeft,
-  Banknote,
-  CheckCircle2,
   CheckSquare,
-  Coins,
   Download,
   Edit,
   FileText,
-  Filter,
-  GraduationCap,
+  ListChecks,
+  Plus,
   MapPin,
   MoreVertical,
-  Plus,
   RotateCcw,
   Search,
   Trash2,
-  UserCheck,
-  UserPlus,
   Users,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { type ComponentProps, useEffect, useState } from 'react';
+import { User } from '@/types';
+
+/** Shape of the reports summary endpoint, as the two distribution tables read it. */
+type ProgramReports = {
+  by_barangay?: ComponentProps<typeof DistributionBarangayTable>['data'];
+  by_education?: ComponentProps<typeof DistributionEducationTable>['data'];
+};
 
 type Props = {
   program: CashIncentiveProgram;
   summary: CashIncentiveProgramSummary;
   beneficiaries: CashIncentiveBeneficiary[];
   barangays: { brgyCode: string; brgyDesc: string }[];
-  auth: { user: any };
+  auth: { user: User };
 };
 
 export default function AdminCashIncentiveProgramShowPage({
@@ -68,7 +75,10 @@ export default function AdminCashIncentiveProgramShowPage({
   const [activeTab, setActiveTab] = useState('beneficiaries');
 
   // Modals state
-  const [selectionDrawerOpen, setSelectionDrawerOpen] = useState(false);
+  const [validatingYouth, setValidatingYouth] = useState<ProgramStudentRow | null>(null);
+  const [releaseRecipient, setReleaseRecipient] = useState<ReleaseRecipient | null>(null);
+  const [releaseAddsToProgram, setReleaseAddsToProgram] = useState(false);
+  const [addingYouthId, setAddingYouthId] = useState<number | null>(null);
   const [editProgramModalOpen, setEditProgramModalOpen] = useState(false);
   const [releaseModalOpen, setReleaseModalOpen] = useState(false);
   const [ledgerModalOpen, setLedgerModalOpen] = useState(false);
@@ -83,57 +93,104 @@ export default function AdminCashIncentiveProgramShowPage({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [brgyFilter, setBrgyFilter] = useState<string>('all');
 
-  // Reports data
-  const [reportsLoading, setReportsLoading] = useState(false);
-  const [reportsData, setReportsData] = useState<any>(null);
-
-  const fetchReports = async () => {
-    setReportsLoading(true);
-    try {
-      const res = await fetch(route('admin.cash-incentives.reports.summary', program.id), {
-        headers: { Accept: 'application/json' },
-      });
-      if (res.ok) {
-        const json = await res.json();
-        setReportsData(json);
-      }
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setReportsLoading(false);
-    }
-  };
+  // Student list: every youth who attended at least one event, loaded from the
+  // server page by page. Filters are applied server-side.
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [debouncedSearch, setDebouncedSearch] = useState('');
 
   useEffect(() => {
-    if (activeTab === 'reports') {
-      fetchReports();
-    }
-  }, [activeTab]);
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+      setPage(1);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
-  // Filtered beneficiaries
-  const filteredBeneficiaries = beneficiaries.filter((b) => {
-    const isReleased = b.release?.status === 'released';
-    const matchesSearch =
-      !searchQuery ||
-      b.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (b.reference_code && b.reference_code.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (b.student_id && b.student_id.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      b.barangay.toLowerCase().includes(searchQuery.toLowerCase());
+  // Inertia actions (add, release, undo, remove) reload the `beneficiaries` prop;
+  // bump a version so the student list refetches with the new state.
+  const [listVersion, setListVersion] = useState(0);
+  useEffect(() => {
+    setListVersion((v) => v + 1);
+  }, [beneficiaries]);
 
-    const matchesStatus =
-      statusFilter === 'all' ||
-      (statusFilter === 'released' && isReleased) ||
-      (statusFilter === 'pending' && !isReleased);
-
-    const matchesBrgy = brgyFilter === 'all' || b.barangay === brgyFilter;
-
-    return matchesSearch && matchesStatus && matchesBrgy;
+  const { data: studentsData, isFetching: studentsLoading } = useQuery({
+    queryKey: ['program-students', program.id, debouncedSearch, statusFilter, brgyFilter, page, pageSize, listVersion],
+    queryFn: async () =>
+      (
+        await axios.get<ProgramStudentsResponse>(route('admin.cash-incentives.students', program.id), {
+          params: {
+            search: debouncedSearch || undefined,
+            membership: statusFilter,
+            brgy_code: brgyFilter === 'all' ? undefined : brgyFilter,
+            page,
+            per_page: pageSize,
+          },
+        })
+      ).data,
+    placeholderData: keepPreviousData,
   });
 
-  const handleOpenRelease = (b: CashIncentiveBeneficiary) => {
-    setSelectedBeneficiary(b);
+  // Reports tab: loaded with axios only while the tab is open, and refreshed
+  // after any add / release / undo through the same listVersion as the list.
+  const {
+    data: reportsData,
+    isFetching: reportsLoading,
+    isError: reportsError,
+  } = useQuery({
+    queryKey: ['program-reports', program.id, listVersion],
+    queryFn: async () =>
+      (await axios.get<ProgramReports>(route('admin.cash-incentives.reports.summary', program.id))).data,
+    enabled: activeTab === 'reports',
+  });
+
+  const students = studentsData?.data ?? [];
+  const totalStudents = studentsData?.total ?? 0;
+  const isQuotaFull = beneficiaries.length >= program.max_beneficiaries;
+
+  /**
+   * Release cash straight from the Validate window. A student not yet in the
+   * program is added to it and released in one step on the server.
+   */
+  const handleAddToProgram = (row: ProgramStudentRow) => {
+    setAddingYouthId(row.youth_profile_id);
+    router.post(
+      route('admin.cash-incentives.beneficiaries.select', program.id),
+      { youth_profile_id: row.youth_profile_id },
+      {
+        preserveScroll: true,
+        onSuccess: () => message.success(`${row.full_name} added to this program.`),
+        onError: (errs) => {
+          const firstErr = Object.values(errs)[0];
+          message.error(firstErr ? String(firstErr) : 'Could not add this student.');
+        },
+        onFinish: () => setAddingYouthId(null),
+      }
+    );
+  };
+
+  const handleReleaseFromValidate = (row: ProgramStudentRow) => {
+    const b = row.beneficiary;
+    if (b) {
+      setReleaseRecipient(b);
+      setReleaseAddsToProgram(false);
+    } else {
+      setReleaseRecipient({
+        full_name: row.full_name,
+        reference_code: row.reference_code ?? '',
+        barangay: row.barangay,
+        youth_profile_id: row.youth_profile_id,
+      });
+      setReleaseAddsToProgram(true);
+    }
+    setValidatingYouth(null);
     setReleaseModalOpen(true);
   };
+
+  const validatingStatus = validatingYouth?.beneficiary?.release?.status;
+  const validatingReleased = validatingStatus === 'released';
+  const validatingBlocked = !validatingYouth?.beneficiary && isQuotaFull;
+  const validatingPaidElsewhere = !validatingReleased && !!validatingYouth?.received_other_program;
 
   const handleOpenLedger = (b: CashIncentiveBeneficiary) => {
     setSelectedBeneficiary(b);
@@ -208,11 +265,8 @@ export default function AdminCashIncentiveProgramShowPage({
 
   const toggleSelectAll = (checked: boolean) => {
     if (checked) {
-      // Only select pending beneficiaries
-      const pendingIds = filteredBeneficiaries
-        .filter((b) => b.release?.status !== 'released')
-        .map((b) => b.id);
-      setSelectedIds(pendingIds);
+      // Only students in this program whose cash is not yet released
+      setSelectedIds(pendingOnPage.map((b) => b.id));
     } else {
       setSelectedIds([]);
     }
@@ -228,47 +282,47 @@ export default function AdminCashIncentiveProgramShowPage({
 
   const formattedAmount =
     '₱' +
-    Number(program.amount_per_beneficiary || 0).toLocaleString('en-PH', {
+    Number(program.amount_per_beneficiary).toLocaleString('en-PH', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     });
 
-  const columns: ColumnsType<CashIncentiveBeneficiary> = [
+  const columns: ColumnsType<ProgramStudentRow> = [
     {
-      title: 'Beneficiary Student',
+      title: 'Student',
       key: 'name',
-      render: (_, record) => {
-        const isReleased = record.release?.status === 'released';
-        const isChecked = selectedIds.includes(record.id);
+      render: (_, row) => {
+        const b = row.beneficiary;
+        const isPendingRelease = !!b && b.release?.status !== 'released' && !row.received_other_program;
 
         return (
           <div className="flex items-center gap-3">
-            {!isReleased && (
+            {isPendingRelease && (
               <Checkbox
-                checked={isChecked}
-                onChange={(e) => toggleSelectOne(record.id, e.target.checked)}
+                checked={selectedIds.includes(b.id)}
+                onChange={(e) => toggleSelectOne(b.id, e.target.checked)}
               />
             )}
-            <Avatar size="default" className="!bg-slate-800 text-amber-200 font-bold shrink-0">
-              {record.full_name[0] || 'Y'}
+            <Avatar size="default" className="!bg-teal-600 font-bold shrink-0">
+              {row.full_name[0] || 'Y'}
             </Avatar>
             <div className="min-w-0 leading-tight">
               <button
                 type="button"
-                onClick={() => handleOpenLedger(record)}
+                onClick={() => (b ? handleOpenLedger(b) : setValidatingYouth(row))}
                 className="text-left font-bold text-sm text-slate-900 hover:text-emerald-700 transition truncate max-w-56 block"
               >
-                {record.full_name}
+                {row.full_name}
               </button>
               <div className="flex items-center gap-1.5 mt-0.5 text-xs text-slate-500 flex-wrap">
-                {record.reference_code && (
+                {row.reference_code && (
                   <span className="font-mono text-[10px] text-emerald-800 font-bold bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
-                    {record.reference_code}
+                    {row.reference_code}
                   </span>
                 )}
                 <span>•</span>
                 <span className="inline-flex items-center gap-0.5">
-                  <MapPin size={11} className="text-slate-400" /> {record.barangay}
+                  <MapPin size={11} className="text-slate-400" /> {row.barangay}
                 </span>
               </div>
             </div>
@@ -279,121 +333,139 @@ export default function AdminCashIncentiveProgramShowPage({
     {
       title: 'School & Program',
       key: 'education',
-      render: (_, record) => (
+      render: (_, row) => (
         <div className="leading-tight text-xs">
           <Tag color="cyan" className="text-[10px] m-0 mb-0.5">
-            {record.educational_status || 'Enrolled'}
+            {row.beneficiary?.educational_status || row.educational_status || 'Enrolled'}
           </Tag>
-          <p className="text-slate-700 font-medium truncate max-w-44">
-            {record.school_name || 'N/A'}
-          </p>
-          {record.program && (
-            <p className="text-[11px] text-slate-400 truncate max-w-44">{record.program}</p>
+          <p className="text-slate-700 font-medium truncate max-w-44">{row.school_name || 'N/A'}</p>
+          {row.program && row.program !== 'N/A' && (
+            <p className="text-[11px] text-slate-400 truncate max-w-44">{row.program}</p>
           )}
         </div>
       ),
     },
     {
-      title: 'Cash Amount',
-      key: 'amount',
-      align: 'right',
-      render: () => (
-        <span className="font-mono font-bold text-slate-900 text-sm">{formattedAmount}</span>
+      title: 'Events',
+      key: 'events',
+      align: 'center',
+      render: (_, row) => (
+        <button
+          type="button"
+          onClick={() => setValidatingYouth(row)}
+          title="Validate event attendance"
+        >
+          <Tag color="green" className="m-0 cursor-pointer text-[11px] font-semibold">
+            {row.events_attended_count} attended
+            {row.events_joined_count > 0 && ` / ${row.events_joined_count} joined`}
+          </Tag>
+        </button>
       ),
     },
     {
-      title: 'Disbursement Status',
+      title: 'Program Status',
       key: 'release_status',
       align: 'center',
-      render: (_, record) => {
-        const isReleased = record.release?.status === 'released';
+      render: (_, row) => {
+        const b = row.beneficiary;
+        const other = row.received_other_program;
+        const isReleased = b?.release?.status === 'released';
+        const otherTag =
+          other && !isReleased ? (
+            <Tag color="orange" className="m-0 mt-1 text-[11px] whitespace-normal">
+              Received from {other.program_title ?? 'another program'}
+              {other.released_at ? ` · ${other.released_at}` : ''}
+            </Tag>
+          ) : null;
+
+        if (!b) {
+          return (
+            <div className="flex flex-col items-center">
+              <Tag color="default" className="m-0 text-[11px]">
+                Not in program
+              </Tag>
+              {otherTag}
+            </div>
+          );
+        }
         return (
           <div>
-            <ReleaseStatusBadge status={record.release?.status} />
-            {isReleased && record.release?.actual_release_date && (
-              <span className="text-[10px] text-slate-400 block mt-0.5">
-                {record.release.actual_release_date}
-              </span>
+            {otherTag}
+            <ReleaseStatusBadge status={b.release?.status} />
+            {isReleased && b.release?.actual_release_date && (
+              <span className="text-[10px] text-slate-400 block mt-0.5">{b.release.actual_release_date}</span>
             )}
-            {isReleased && record.release?.released_by && (
-              <span className="text-[10px] text-emerald-700 block font-medium">
-                By: {record.release.released_by}
-              </span>
+            {isReleased && b.release?.released_by && (
+              <span className="text-[10px] text-emerald-700 block font-medium">By: {b.release.released_by}</span>
+            )}
+            {b.release?.acknowledgment_reference && (
+              <span className="text-[10px] font-mono text-slate-500 block">#{b.release.acknowledgment_reference}</span>
             )}
           </div>
         );
       },
     },
     {
-      title: 'Payroll / Voucher #',
-      key: 'ack_ref',
-      render: (_, record) => (
-        <span className="font-mono text-xs text-slate-700">
-          {record.release?.acknowledgment_reference || '-'}
-        </span>
-      ),
-    },
-    {
       title: 'Action',
       key: 'action',
       align: 'right',
-      render: (_, record) => {
-        const isReleased = record.release?.status === 'released';
+      render: (_, row) => {
+        const b = row.beneficiary;
+        const isReleased = b?.release?.status === 'released';
+        const validateItem = {
+          key: 'validate',
+          icon: <ListChecks size={14} />,
+          label: 'Validate Event Attendance',
+          onClick: () => setValidatingYouth(row),
+        };
 
         return (
-          <div className="flex items-center justify-end gap-1.5">
-            {!isReleased ? (
-              <Button
-                type="primary"
-                size="small"
-                onClick={() => handleOpenRelease(record)}
-                className="!bg-emerald-600 hover:!bg-emerald-700 text-xs font-bold inline-flex items-center gap-1 shadow-xs"
-              >
-                <Banknote size={13} /> Release Cash ({formattedAmount})
-              </Button>
-            ) : (
-              <Button
-                size="small"
-                onClick={() => handleOpenLedger(record)}
-                className="text-xs font-semibold text-emerald-800 bg-emerald-50 border-emerald-200"
-              >
-                View Dossier
-              </Button>
-            )}
-
+          <div className="flex items-center justify-end">
             <Dropdown
               trigger={['click']}
               menu={{
-                items: [
-                  {
-                    key: 'ledger',
-                    icon: <FileText size={14} />,
-                    label: 'View Dossier Ledger',
-                    onClick: () => handleOpenLedger(record),
-                  },
-                  ...(isReleased
-                    ? [
-                        {
-                          key: 'undo',
-                          icon: <RotateCcw size={14} />,
-                          label: 'Undo / Revert to Pending',
-                          danger: true,
-                          onClick: () => handleRevertRelease(record),
-                        },
-                      ]
-                    : [
-                        {
-                          key: 'remove',
-                          icon: <Trash2 size={14} />,
-                          label: 'Remove from List',
-                          danger: true,
-                          onClick: () => handleRemoveBeneficiary(record),
-                        },
-                      ]),
-                ],
+                items: !b
+                  ? [
+                      validateItem,
+                      {
+                        key: 'add',
+                        icon: <Plus size={14} />,
+                        label: row.received_other_program
+                          ? 'Add to Program (received from another program)'
+                          : isQuotaFull
+                            ? `Add to Program (full: ${program.max_beneficiaries})`
+                            : 'Add to Program',
+                        disabled: !!row.received_other_program || isQuotaFull || addingYouthId !== null,
+                        onClick: () => handleAddToProgram(row),
+                      },
+                    ]
+                  : [
+                      validateItem,
+                      {
+                        key: 'ledger',
+                        icon: <FileText size={14} />,
+                        label: 'View Dossier Ledger',
+                        onClick: () => handleOpenLedger(b),
+                      },
+                      isReleased
+                        ? {
+                            key: 'undo',
+                            icon: <RotateCcw size={14} />,
+                            label: 'Undo / Revert to Pending',
+                            danger: true,
+                            onClick: () => handleRevertRelease(b),
+                          }
+                        : {
+                            key: 'remove',
+                            icon: <Trash2 size={14} />,
+                            label: 'Remove from Program',
+                            danger: true,
+                            onClick: () => handleRemoveBeneficiary(b),
+                          },
+                    ],
               }}
             >
-              <Button type="text" shape="circle" icon={<MoreVertical size={15} />} />
+              <Button type="text" shape="circle" icon={<MoreVertical size={15} />} aria-label="More actions" />
             </Dropdown>
           </div>
         );
@@ -401,11 +473,16 @@ export default function AdminCashIncentiveProgramShowPage({
     },
   ];
 
-  const pendingEligible = filteredBeneficiaries.filter((b) => b.release?.status !== 'released');
+  // Students on this page who are in the program and still awaiting their cash
+  // (those already paid by another program cannot be released here)
+  const pendingOnPage = students
+    .filter((s) => !s.received_other_program)
+    .map((s) => s.beneficiary)
+    .filter((b): b is CashIncentiveBeneficiary => !!b && b.release?.status !== 'released');
 
   return (
     <AdminAuthLayout user={auth.user} header={program.title}>
-      <Head title={`${program.title} | Cash Incentives (Admin)`} />
+      <Head title={`${program.title} | Cash Incentives`} />
 
       <div className="space-y-6">
         {/* Header Bar */}
@@ -438,16 +515,6 @@ export default function AdminCashIncentiveProgramShowPage({
 
           <div className="flex items-center gap-2 flex-wrap shrink-0">
             <Button
-              type="primary"
-              size="large"
-              icon={<UserPlus size={16} />}
-              onClick={() => setSelectionDrawerOpen(true)}
-              className="!bg-emerald-600 hover:!bg-emerald-700 shadow-sm font-semibold inline-flex items-center gap-1.5"
-            >
-              Add Students to List
-            </Button>
-
-            <Button
               icon={<Edit size={15} />}
               onClick={() => setEditProgramModalOpen(true)}
               className="font-medium"
@@ -467,7 +534,7 @@ export default function AdminCashIncentiveProgramShowPage({
         </div>
 
         {/* Dynamic Budget Stats */}
-        <AdminProgramBudgetStatsBar summary={summary} />
+        <ProgramBudgetStatsBar summary={summary} />
 
         {/* Tabbed Workspace */}
         <div className="rounded-2xl border border-slate-200/80 bg-white shadow-xs p-5">
@@ -480,7 +547,7 @@ export default function AdminCashIncentiveProgramShowPage({
                 label: (
                   <span className="inline-flex items-center gap-2 font-bold text-sm">
                     <Users size={16} />
-                    Recipient Students & Releasing ({beneficiaries.length})
+                    Students & Releasing ({beneficiaries.length} / {program.max_beneficiaries} in program)
                   </span>
                 ),
                 children: (
@@ -526,52 +593,77 @@ export default function AdminCashIncentiveProgramShowPage({
 
                         <Select
                           value={statusFilter}
-                          onChange={setStatusFilter}
-                          style={{ width: 150 }}
+                          onChange={(v) => {
+                            setStatusFilter(v);
+                            setPage(1);
+                            setSelectedIds([]);
+                          }}
+                          style={{ width: 190 }}
                           options={[
-                            { value: 'all', label: 'All Statuses' },
-                            { value: 'pending', label: '🟡 Pending Only' },
-                            { value: 'released', label: '🟢 Released Only' },
+                            { value: 'all', label: 'All Students' },
+                            { value: 'not_in_program', label: 'Not in Program' },
+                            { value: 'in_program', label: 'In Program' },
+                            { value: 'pending', label: '🟡 In Program · Pending Release' },
+                            { value: 'released', label: '🟢 In Program · Released' },
                           ]}
                         />
 
                         <Select
                           value={brgyFilter}
-                          onChange={setBrgyFilter}
+                          onChange={(v) => {
+                            setBrgyFilter(v);
+                            setPage(1);
+                            setSelectedIds([]);
+                          }}
                           style={{ width: 170 }}
+                          showSearch
+                          optionFilterProp="label"
                           options={[
                             { value: 'all', label: 'All Barangays' },
-                            ...Array.from(new Set(beneficiaries.map((b) => b.barangay))).map((brgy) => ({
-                              value: brgy,
-                              label: brgy,
-                            })),
+                            ...barangays.map((b) => ({ value: b.brgyCode, label: b.brgyDesc })),
                           ]}
                         />
                       </div>
 
                       <div className="flex items-center gap-3 text-xs text-slate-500">
-                        {pendingEligible.length > 0 && (
+                        {pendingOnPage.length > 0 && (
                           <Checkbox
-                            checked={selectedIds.length > 0 && selectedIds.length === pendingEligible.length}
-                            indeterminate={selectedIds.length > 0 && selectedIds.length < pendingEligible.length}
+                            checked={selectedIds.length > 0 && selectedIds.length === pendingOnPage.length}
+                            indeterminate={selectedIds.length > 0 && selectedIds.length < pendingOnPage.length}
                             onChange={(e) => toggleSelectAll(e.target.checked)}
                           >
-                            Select All Pending
+                            Select All Pending on Page
                           </Checkbox>
                         )}
                         <span>
-                          Showing <strong>{filteredBeneficiaries.length}</strong> students
+                          <strong>{totalStudents}</strong> students who attended at least one event
                         </span>
                       </div>
                     </div>
 
-                    {/* Beneficiaries Table */}
+                    {/* Students Table */}
                     <div className="overflow-x-auto rounded-xl border border-slate-200">
-                      <Table
+                      <Table<ProgramStudentRow>
                         columns={columns}
-                        dataSource={filteredBeneficiaries}
-                        rowKey="id"
-                        pagination={{ pageSize: 10, size: 'small' }}
+                        dataSource={students}
+                        rowKey="youth_profile_id"
+                        loading={studentsLoading}
+                        locale={{
+                          emptyText: 'No students found. Only youth who attended at least one event are listed here.',
+                        }}
+                        pagination={{
+                          current: page,
+                          pageSize,
+                          total: totalStudents,
+                          size: 'small',
+                          showSizeChanger: true,
+                          pageSizeOptions: [10, 20, 50],
+                          onChange: (p, size) => {
+                            setPage(p);
+                            setPageSize(size);
+                            setSelectedIds([]);
+                          },
+                        }}
                       />
                     </div>
                   </div>
@@ -608,21 +700,31 @@ export default function AdminCashIncentiveProgramShowPage({
                       </Button>
                     </div>
 
-                    {/* Barangay Distribution */}
-                    <div>
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
-                        1. Distribution by Barangay
-                      </h4>
-                      <AdminDistributionBarangayTable data={reportsData?.by_barangay || []} />
-                    </div>
+                    {reportsError && (
+                      <p className="text-xs font-semibold text-rose-600">
+                        Could not load the reports. Refresh the page and try again.
+                      </p>
+                    )}
 
-                    {/* Educational Status Distribution */}
-                    <div>
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
-                        2. Recipients by Educational Status
-                      </h4>
-                      <AdminDistributionEducationTable data={reportsData?.by_education || []} />
-                    </div>
+                    <Spin spinning={reportsLoading}>
+                      <div className="space-y-6">
+                        {/* Barangay Distribution */}
+                        <div>
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
+                            1. Distribution by Barangay
+                          </h4>
+                          <DistributionBarangayTable data={reportsData?.by_barangay || []} />
+                        </div>
+
+                        {/* Educational Status Distribution */}
+                        <div>
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
+                            2. Recipients by Educational Status
+                          </h4>
+                          <DistributionEducationTable data={reportsData?.by_education || []} />
+                        </div>
+                      </div>
+                    </Spin>
                   </div>
                 ),
               },
@@ -631,32 +733,49 @@ export default function AdminCashIncentiveProgramShowPage({
         </div>
       </div>
 
-      {/* Beneficiary Selection Drawer */}
-      <AdminBeneficiarySelectionDrawer
-        open={selectionDrawerOpen}
-        onClose={() => setSelectionDrawerOpen(false)}
-        program={program}
-        barangays={barangays}
-        currentCount={beneficiaries.length}
+      {/* Validate a student's event attendance */}
+      <YouthEventValidationModal
+        open={validatingYouth !== null}
+        onClose={() => setValidatingYouth(null)}
+        url={
+          validatingYouth
+            ? route('admin.cash-incentives.youth.event-attendance', [program.id, validatingYouth.youth_profile_id])
+            : null
+        }
+        youthName={validatingYouth?.full_name}
+        onSelect={() => {
+          if (validatingYouth) handleReleaseFromValidate(validatingYouth);
+        }}
+        selectLabel={
+          validatingReleased
+            ? 'Already Released'
+            : validatingPaidElsewhere
+              ? 'Received from Another Program'
+              : validatingBlocked
+                ? `Program Full (${program.max_beneficiaries})`
+                : `Release Cash (${formattedAmount})`
+        }
+        selectDisabled={validatingReleased || validatingPaidElsewhere || validatingBlocked}
       />
 
       {/* Program Settings Modal */}
-      <AdminProgramCreateEditModal
+      <ProgramCreateEditModal
         open={editProgramModalOpen}
         onClose={() => setEditProgramModalOpen(false)}
         program={program}
       />
 
       {/* Cash Release Modal */}
-      <AdminCashReleaseModal
+      <CashReleaseModal
         open={releaseModalOpen}
         onClose={() => setReleaseModalOpen(false)}
-        beneficiary={selectedBeneficiary}
+        beneficiary={releaseRecipient}
+        addsToProgram={releaseAddsToProgram}
         program={program}
       />
 
       {/* Individual Beneficiary Ledger Modal */}
-      <AdminIndividualBeneficiaryLedgerModal
+      <IndividualBeneficiaryLedgerModal
         open={ledgerModalOpen}
         onClose={() => setLedgerModalOpen(false)}
         beneficiary={selectedBeneficiary}

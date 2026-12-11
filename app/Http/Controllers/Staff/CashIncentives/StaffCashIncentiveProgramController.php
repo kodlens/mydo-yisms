@@ -19,10 +19,18 @@ use Inertia\Response;
 
 class StaffCashIncentiveProgramController extends Controller
 {
+    /** Console this controller serves: route-name prefix and page folder. The admin console overrides it. */
+    protected string $area = 'staff';
+
     public function __construct(
         protected ProgramManagementService $programService,
         protected BeneficiarySelectionService $selectionService
     ) {}
+
+    protected function page(string $name): string
+    {
+        return "{$this->area}/cash-incentives/{$this->area}-{$name}";
+    }
 
     public function index(Request $request): Response
     {
@@ -89,7 +97,7 @@ class StaffCashIncentiveProgramController extends Controller
         $totalApproved = \App\Models\CashIncentiveBeneficiary::where('status', 'approved')->count();
         $totalDisbursedCount = \App\Models\CashIncentiveRelease::where('status', 'released')->count();
 
-        return Inertia::render('staff/cash-incentives/staff-cash-incentives-index-page', [
+        return Inertia::render($this->page('cash-incentives-index-page'), [
             'programs' => $programs,
             'filters' => [
                 'funding_year' => $year,
@@ -113,7 +121,7 @@ class StaffCashIncentiveProgramController extends Controller
     {
         $program = $this->programService->createProgram($request->validated(), $request->user());
 
-        return redirect()->route('staff.cash-incentives.show', $program->id)
+        return redirect()->route("{$this->area}.cash-incentives.show", $program->id)
             ->with('success', "Cash incentive program '{$program->title}' created successfully.");
     }
 
@@ -141,7 +149,7 @@ class StaffCashIncentiveProgramController extends Controller
             ->limit(100)
             ->get();
 
-        return Inertia::render('staff/cash-incentives/staff-cash-incentive-program-show-page', [
+        return Inertia::render($this->page('cash-incentive-program-show-page'), [
             'program' => [
                 'id' => $program->id,
                 'code' => $program->code,
@@ -332,7 +340,7 @@ class StaffCashIncentiveProgramController extends Controller
 
         $program->delete();
 
-        return redirect()->route('staff.cash-incentives.index')
+        return redirect()->route("{$this->area}.cash-incentives.index")
             ->with('success', "Program deleted successfully.");
     }
 }

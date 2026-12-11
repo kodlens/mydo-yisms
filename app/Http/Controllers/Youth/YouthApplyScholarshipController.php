@@ -175,8 +175,8 @@ class YouthApplyScholarshipController extends Controller
             'submitted_at' => now(),
         ]);
 
-        // Notify all staff members
-        $staffUsers = \App\Models\User::where('role', 'staff')->get();
+        // Notify all staff members and admins
+        $staffUsers = \App\Models\User::whereIn('role', ['staff', 'admin'])->get();
 
         if ($staffUsers->isNotEmpty()) {
             \Illuminate\Support\Facades\Notification::send(

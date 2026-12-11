@@ -3,8 +3,11 @@
 namespace App\Http\Controllers\Staff;
 
 use App\Http\Controllers\Controller;
+use App\Models\Barangay;
 use App\Models\CashIncentiveProgram;
 use App\Models\CashIncentiveRelease;
+use App\Models\User;
+use App\Models\YouthProfile;
 use App\Services\Staff\StaffReportService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -20,6 +23,15 @@ class StaffReportController extends Controller
     ) {}
 
     /**
+     * Inertia page for this console. The admin console extends this controller and
+     * renders its own copies of the pages.
+     */
+    protected function page(string $name): string
+    {
+        return "staff/reports/staff-{$name}";
+    }
+
+    /**
      * Render the staff reports analytics & summary view.
      */
     public function index(Request $request): Response
@@ -31,7 +43,7 @@ class StaffReportController extends Controller
 
         $reportData = $this->reportService->getReportsData($filters);
 
-        return Inertia::render('staff/reports/staff-reports-page', [
+        return Inertia::render($this->page('reports-page'), [
             'reportData' => $reportData,
         ]);
     }
@@ -62,6 +74,91 @@ class StaffReportController extends Controller
         $type = $request->query('type', 'barangay');
 
         return $this->reportService->exportCsv($filters, $type);
+    }
+
+    /**
+     * Printable list of youth registrations: when each youth applied, their status,
+     * and when and by whom they were approved or rejected.
+     * Optional filters: status (all, pending, approved, rejected), brgy_code, from, to (dates applied).
+     */
+    public function youthRegistrations(Request $request): Response
+    {
+        $validated = $request->validate([
+            'status' => ['nullable', 'in:all,pending,approved,rejected'],
+            'brgy_code' => ['nullable', 'string', 'exists:barangays,brgyCode'],
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date', 'after_or_equal:from'],
+        ]);
+
+        $status = $validated['status'] ?? 'all';
+        $brgyCode = $validated['brgy_code'] ?? null;
+        $from = ! empty($validated['from']) ? Carbon::parse($validated['from'], 'Asia/Manila')->startOfDay() : null;
+        $to = ! empty($validated['to']) ? Carbon::parse($validated['to'], 'Asia/Manila')->endOfDay() : null;
+
+        // Every youth registration (SK official accounts excluded), filtered by barangay and date applied.
+        $base = YouthProfile::query()
+            ->where(fn ($q) => $q->where('role', 'youth')->orWhereNull('role'))
+            ->when($brgyCode, fn ($q) => $q->where('brgyCode', $brgyCode))
+            ->when($from, fn ($q) => $q->where('created_at', '>=', $from))
+            ->when($to, fn ($q) => $q->where('created_at', '<=', $to));
+
+        $counts = (clone $base)
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $youth = (clone $base)
+            ->when($status !== 'all', fn ($q) => $q->where('status', $status))
+            ->with(['barangay:brgyCode,brgyDesc', 'approver:id,fname,lname', 'rejecter:id,fname,lname'])
+            ->orderBy('created_at')
+            ->get();
+
+        $name = fn (?User $user) => $user ? trim("{$user->fname} {$user->lname}") : null;
+
+        $records = $youth->map(fn (YouthProfile $y) => [
+            'id' => $y->id,
+            'reference_code' => $y->reference_code,
+            'full_name' => trim(implode(' ', array_filter([
+                $y->lname ? "{$y->lname}," : null,
+                $y->fname,
+                $y->mname,
+                $y->suffix,
+            ]))) ?: 'Unnamed Youth',
+            'barangay' => $y->barangay?->brgyDesc ?? 'N/A',
+            'status' => $y->status ?? 'pending',
+            'applied_at' => $y->created_at?->toIso8601String(),
+            'approved_at' => $y->approved_at?->toIso8601String(),
+            'approved_by' => $name($y->approver),
+            'rejected_at' => $y->rejected_at?->toIso8601String(),
+            'rejected_by' => $name($y->rejecter),
+            'rejection_reason' => $y->rejection_reason,
+        ])->values();
+
+        $staffUser = $request->user();
+        $preparedBy = trim(implode(' ', array_filter([$staffUser?->fname, $staffUser?->mname, $staffUser?->lname])))
+            ?: ($staffUser?->username ?? 'MYDO Officer');
+
+        return Inertia::render($this->page('youth-registrations-print-page'), [
+            'records' => $records,
+            'counts' => [
+                'all' => (int) $counts->sum(),
+                'pending' => (int) ($counts['pending'] ?? 0),
+                'approved' => (int) ($counts['approved'] ?? 0),
+                'rejected' => (int) ($counts['rejected'] ?? 0),
+            ],
+            'barangays' => Barangay::query()
+                ->whereIn('brgyCode', YouthProfile::query()->whereNotNull('brgyCode')->distinct()->pluck('brgyCode'))
+                ->orderBy('brgyDesc')
+                ->get(['brgyCode', 'brgyDesc']),
+            'filters' => [
+                'status' => $status,
+                'brgy_code' => $brgyCode,
+                'from' => $from?->toDateString(),
+                'to' => $to?->toDateString(),
+            ],
+            'generatedAt' => now('Asia/Manila')->format('M d, Y h:i A'),
+            'preparedBy' => $preparedBy,
+        ]);
     }
 
     /**
@@ -118,7 +215,7 @@ class StaffReportController extends Controller
         $preparedBy = trim(implode(' ', array_filter([$staffUser?->fname, $staffUser?->mname, $staffUser?->lname])))
             ?: ($staffUser?->username ?? 'MYDO Staff Officer');
 
-        return Inertia::render('staff/reports/staff-cash-incentive-recipients-print-page', [
+        return Inertia::render($this->page('cash-incentive-recipients-print-page'), [
             'records' => $records,
             'totalAmount' => (float) $releases->sum('amount'),
             'programs' => CashIncentiveProgram::query()

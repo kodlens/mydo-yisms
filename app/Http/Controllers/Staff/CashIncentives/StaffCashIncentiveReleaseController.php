@@ -97,7 +97,7 @@ class StaffCashIncentiveReleaseController extends Controller
             abort(404);
         }
 
-        $reason = $request->input('reason', 'Reverted by staff');
+        $reason = $request->input('reason', 'Reverted by ' . ($request->user()?->role ?? 'staff'));
         $this->releaseService->revertCashRelease($beneficiary, $request->user(), $reason);
 
         return back()->with('success', 'Disbursement reverted back to pending.');

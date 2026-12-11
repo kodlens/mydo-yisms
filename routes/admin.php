@@ -26,6 +26,10 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
     Route::get('/events-activities/{id}/attendance/data', [\App\Http\Controllers\Admin\AdminActivityAttendanceController::class, 'data'])->name('events-activities.attendance.data');
     Route::post('/events-activities/{id}/attendance', [\App\Http\Controllers\Admin\AdminActivityAttendanceController::class, 'record'])->name('events-activities.attendance.record');
     Route::delete('/events-activities/{id}/attendance/{attendanceId}', [\App\Http\Controllers\Admin\AdminActivityAttendanceController::class, 'destroy'])->name('events-activities.attendance.destroy');
+    Route::get('/events-activities/{id}/attendance/print', [\App\Http\Controllers\Admin\AdminActivityAttendanceController::class, 'printReport'])->name('events-activities.attendance.print');
+    Route::get('/events-activities/{id}/attendance/youth-directory', [\App\Http\Controllers\Admin\AdminActivityAttendanceController::class, 'youthDirectory'])->name('events-activities.attendance.youth-directory');
+    Route::post('/events-activities/{id}/attendance/youth/{youthId}/add', [\App\Http\Controllers\Admin\AdminActivityAttendanceController::class, 'manualAddYouth'])->name('events-activities.attendance.youth-add');
+    Route::delete('/events-activities/{id}/attendance/youth/{youthId}/remove', [\App\Http\Controllers\Admin\AdminActivityAttendanceController::class, 'manualRemoveYouth'])->name('events-activities.attendance.youth-remove');
 
     Route::post('/events-activities', [\App\Http\Controllers\Admin\AdminEventActivityController::class, 'store'])->name('events-activities.store');
     Route::put('/events-activities/{id}', [\App\Http\Controllers\Admin\AdminEventActivityController::class, 'update'])->name('events-activities.update');
@@ -63,6 +67,8 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
 
         // Beneficiary Selection & Review
         Route::get('/{program}/eligible-youth', [\App\Http\Controllers\Admin\CashIncentives\AdminCashIncentiveBeneficiaryController::class, 'eligibleYouth'])->name('eligible-youth');
+        Route::get('/{program}/students', [\App\Http\Controllers\Admin\CashIncentives\AdminCashIncentiveProgramController::class, 'students'])->name('students');
+        Route::post('/{program}/youth/{youth}/release', [\App\Http\Controllers\Admin\CashIncentives\AdminCashIncentiveReleaseController::class, 'releaseToYouth'])->name('youth.release');
         Route::get('/{program}/youth/{youth}/event-attendance', [\App\Http\Controllers\Admin\CashIncentives\AdminCashIncentiveBeneficiaryController::class, 'eventAttendance'])->name('youth.event-attendance');
         Route::post('/{program}/beneficiaries/select', [\App\Http\Controllers\Admin\CashIncentives\AdminCashIncentiveBeneficiaryController::class, 'select'])->name('beneficiaries.select');
         Route::post('/{program}/beneficiaries/{beneficiary}/review', [\App\Http\Controllers\Admin\CashIncentives\AdminCashIncentiveBeneficiaryController::class, 'review'])->name('beneficiaries.review');
@@ -79,6 +85,25 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
         Route::get('/{program}/reports/export-csv', [\App\Http\Controllers\Admin\CashIncentives\AdminCashIncentiveReportController::class, 'exportCsv'])->name('reports.export-csv');
         Route::get('/{program}/beneficiaries/{beneficiary}/report', [\App\Http\Controllers\Admin\CashIncentives\AdminCashIncentiveReportController::class, 'individual'])->name('reports.individual');
     });
+
+    // SK Officials
+    Route::get('/sk-officials', [\App\Http\Controllers\Admin\AdminSkOfficialController::class, 'index'])->name('sk-officials.index');
+    Route::get('/get-sk-officials', [\App\Http\Controllers\Admin\AdminSkOfficialController::class, 'getData'])->name('sk-officials.get-data');
+    Route::post('/sk-officials', [\App\Http\Controllers\Admin\AdminSkOfficialController::class, 'store'])->name('sk-officials.store');
+    Route::put('/sk-officials/{id}', [\App\Http\Controllers\Admin\AdminSkOfficialController::class, 'update'])->name('sk-officials.update');
+    Route::delete('/sk-officials/{id}', [\App\Http\Controllers\Admin\AdminSkOfficialController::class, 'destroy'])->name('sk-officials.destroy');
+
+    // Reports
+    Route::get('/reports', [\App\Http\Controllers\Admin\AdminReportController::class, 'index'])->name('reports.index');
+    Route::get('/reports/data', [\App\Http\Controllers\Admin\AdminReportController::class, 'data'])->name('reports.data');
+    Route::get('/reports/export', [\App\Http\Controllers\Admin\AdminReportController::class, 'export'])->name('reports.export');
+    Route::get('/reports/cash-incentive-recipients', [\App\Http\Controllers\Admin\AdminReportController::class, 'cashIncentiveRecipients'])->name('reports.cash-incentive-recipients');
+    Route::get('/reports/youth-registrations', [\App\Http\Controllers\Admin\AdminReportController::class, 'youthRegistrations'])->name('reports.youth-registrations');
+
+    // Notifications (bell in the header)
+    Route::get('/notifications', [\App\Http\Controllers\Staff\StaffNotificationController::class, 'index'])->name('notifications.index');
+    Route::post('/notifications/{id}/read', [\App\Http\Controllers\Staff\StaffNotificationController::class, 'markAsRead'])->name('notifications.mark-as-read');
+    Route::post('/notifications/read-all', [\App\Http\Controllers\Staff\StaffNotificationController::class, 'markAllAsRead'])->name('notifications.mark-all-read');
 
     // Activity Logs
     Route::get('/activity-logs', [\App\Http\Controllers\Admin\AdminActivityLogController::class, 'index'])->name('activity-logs.index');

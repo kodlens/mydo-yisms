@@ -39,7 +39,10 @@ class NewScholarshipApplicationNotification extends Notification
             'reference' => $this->application->reference,
             'title' => 'New Scholarship Application',
             'message' => "{$applicantName} applied for {$scholarshipName}.",
-            'url' => route('staff.scholarship-applicants.show', $this->application->id, false),
+            // Open the application in the console of whoever is notified.
+            'url' => ($notifiable->role ?? null) === 'admin'
+                ? route('admin.applicants.show', $this->application->id, false)
+                : route('staff.scholarship-applicants.show', $this->application->id, false),
             'submitted_at' => ($this->application->submitted_at ?? now())->toIso8601String(),
         ];
     }

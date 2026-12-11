@@ -56,6 +56,8 @@ class YouthProfile extends Authenticatable
         'status',
         'approved_by',
         'approved_at',
+        'rejected_by',
+        'rejected_at',
         'rejection_reason',
         'email_verified_at',
         'is_active',
@@ -71,12 +73,19 @@ class YouthProfile extends Authenticatable
             'monthly_family_income' => 'decimal:2',
             'is_active' => 'boolean',
             'approved_at' => 'datetime',
+            'rejected_at' => 'datetime',
         ];
     }
 
     public function approver(): BelongsTo
     {
         return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    /** Staff or admin who rejected this registration. */
+    public function rejecter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'rejected_by');
     }
 
 

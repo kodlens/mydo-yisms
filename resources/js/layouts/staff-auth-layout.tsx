@@ -66,6 +66,7 @@ const destinations: Destination[] = [
     children: [
       { key: 'staff.reports.index', label: 'Reports Overview' },
       { key: 'staff.reports.cash-incentive-recipients', label: 'Cash Incentive Recipients' },
+      { key: 'staff.reports.youth-registrations', label: 'Youth Registrations' },
     ],
   },
 ];

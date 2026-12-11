@@ -1,9 +1,11 @@
 import BrandLogo from '@/components/brand-logo';
 import MydoLogo from '@/components/mydo-logo';
+import StaffNotificationBell from '@/components/mydo-components/staff-notification-bell';
 import { User } from '@/types';
 import { Link, useForm } from '@inertiajs/react';
 import { Avatar, Button, ConfigProvider, Drawer, Dropdown, Grid, Layout, Menu, MenuProps, Tooltip } from 'antd';
 import {
+  BarChart3,
   CalendarRange,
   ChartBarStacked,
   ChevronDown,
@@ -24,7 +26,16 @@ import { PropsWithChildren, ReactNode, useState } from 'react';
 
 const { Header, Sider, Content } = Layout;
 const sidebarBackground = 'linear-gradient(180deg, #0f172a 0%, #1e293b 50%, #0b1120 100%)';
-const destinations = [
+type Destination = {
+  key: string;
+  prefix: string;
+  label: string;
+  icon: typeof Gauge;
+  /** Pages listed under this entry in the sidebar; `key` is each page's route name. */
+  children?: { key: string; label: string }[];
+};
+
+const destinations: Destination[] = [
   { key: 'admin.dashboard.index', prefix: 'admin.dashboard.', label: 'Dashboard', icon: Gauge },
   { key: 'admin.events-activities.index', prefix: 'admin.events-activities.', label: 'Events & Activities', icon: CalendarRange },
   { key: 'admin.activity-categories.index', prefix: 'admin.activity-categories.', label: 'Activity Categories', icon: ChartBarStacked },
@@ -32,6 +43,18 @@ const destinations = [
   { key: 'admin.applicants.index', prefix: 'admin.applicants.', label: 'Scholarship Applicants', icon: ClipboardList },
   { key: 'admin.cash-incentives.index', prefix: 'admin.cash-incentives.', label: 'Cash Incentives', icon: Coins },
   { key: 'admin.youth-profiles.index', prefix: 'admin.youth-profiles.', label: 'Youth Profiles', icon: Users },
+  { key: 'admin.sk-officials.index', prefix: 'admin.sk-officials.', label: 'SK Officials', icon: ShieldCheck },
+  {
+    key: 'admin.reports',
+    prefix: 'admin.reports.',
+    label: 'Reports',
+    icon: BarChart3,
+    children: [
+      { key: 'admin.reports.index', label: 'Reports Overview' },
+      { key: 'admin.reports.cash-incentive-recipients', label: 'Cash Incentive Recipients' },
+      { key: 'admin.reports.youth-registrations', label: 'Youth Registrations' },
+    ],
+  },
   { key: 'admin.users.index', prefix: 'admin.users.', label: 'Users', icon: UserCog },
   { key: 'admin.activity-logs.index', prefix: 'admin.activity-logs.', label: 'Activity Logs', icon: History },
 ];
@@ -48,26 +71,48 @@ export default function AdminAuthLayout({ user, children, header }: PropsWithChi
   const fullName = [user?.fname, user?.lname].filter(Boolean).join(' ') || 'Administrator';
   const logout = () => post(route('logout'));
 
-  const navigationItems: MenuProps['items'] = destinations.map(({ key, label, icon: Icon }) => {
-    const available = route().has(key);
+  // A page listed under a group (e.g. Reports) is highlighted itself; other pages highlight their entry.
+  const currentChild = currentItem?.children?.find((child) => currentRoute === child.key);
+  const selectedKey = currentChild?.key ?? (currentItem?.children ? currentItem.children[0].key : currentItem?.key);
+  const [openKeys, setOpenKeys] = useState<string[]>(currentItem?.children ? [currentItem.key] : []);
+
+  const linkLabel = (key: string, label: string, isCurrent: boolean) =>
+    route().has(key) ? (
+      <Link
+        href={route(key)}
+        aria-current={isCurrent ? 'page' : undefined}
+        onClick={() => setDrawerOpen(false)}
+        className="inline-flex w-full items-center font-medium !text-inherit hover:!text-inherit"
+      >
+        {label}
+      </Link>
+    ) : (
+      <Tooltip title="Not available yet">
+        <span>{label}</span>
+      </Tooltip>
+    );
+
+  const navigationItems: MenuProps['items'] = destinations.map(({ key, label, icon: Icon, children }) => {
+    const icon = <Icon size={18} className="shrink-0" />;
+
+    if (children) {
+      return {
+        key,
+        icon,
+        label: <span className="font-medium">{label}</span>,
+        children: children.map((child) => ({
+          key: child.key,
+          disabled: !route().has(child.key),
+          label: linkLabel(child.key, child.label, selectedKey === child.key),
+        })),
+      };
+    }
+
     return {
       key,
-      disabled: !available,
-      icon: <Icon size={18} className="shrink-0" />,
-      label: available ? (
-        <Link
-          href={route(key)}
-          aria-current={currentItem?.key === key ? 'page' : undefined}
-          onClick={() => setDrawerOpen(false)}
-          className="inline-flex w-full items-center font-medium !text-inherit hover:!text-inherit"
-        >
-          {label}
-        </Link>
-      ) : (
-        <Tooltip title="Not available yet">
-          <span>{label}</span>
-        </Tooltip>
-      ),
+      disabled: !route().has(key),
+      icon,
+      label: linkLabel(key, label, currentItem?.key === key),
     };
   });
 
@@ -78,6 +123,8 @@ export default function AdminAuthLayout({ user, children, header }: PropsWithChi
           components: {
             Menu: {
               itemBg: 'transparent',
+              subMenuItemBg: 'transparent',
+              popupBg: '#1e293b',
               itemColor: '#cbd5e1',
               itemHoverColor: '#ffffff',
               itemHoverBg: 'rgba(255, 255, 255, 0.08)',
@@ -136,7 +183,8 @@ export default function AdminAuthLayout({ user, children, header }: PropsWithChi
             <Menu
               mode="inline"
               inlineCollapsed={compact}
-              selectedKeys={currentItem ? [currentItem.key] : []}
+              selectedKeys={selectedKey ? [selectedKey] : []}
+              {...(compact ? {} : { openKeys, onOpenChange: setOpenKeys })}
               items={navigationItems}
               className="admin-sidebar-menu"
               style={{ background: 'transparent', borderInlineEnd: 0 }}
@@ -259,6 +307,8 @@ export default function AdminAuthLayout({ user, children, header }: PropsWithChi
                 <p className="truncate text-sm font-semibold text-stone-800">{header ?? currentItem?.label ?? 'Admin Panel'}</p>
               </div>
             </div>
+            <div className="flex items-center gap-2">
+            <StaffNotificationBell area="admin" />
             <Dropdown
               trigger={['click']}
               menu={{
@@ -286,6 +336,7 @@ export default function AdminAuthLayout({ user, children, header }: PropsWithChi
                 <ChevronDown size={14} />
               </button>
             </Dropdown>
+            </div>
           </div>
         </Header>
         <Content style={{ margin: 0, padding: 0, flex: 1, minHeight: 0, background: '#eef1ee', overflow: 'auto' }}>

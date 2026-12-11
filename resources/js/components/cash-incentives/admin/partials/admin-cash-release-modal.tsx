@@ -1,3 +1,4 @@
+import type { ReleaseRecipient } from '@/components/cash-incentives/staff/partials/cash-release-modal';
 import { CashIncentiveBeneficiary, CashIncentiveProgram } from '@/types/cash-incentive';
 import { router } from '@inertiajs/react';
 import { Button, Input, Modal, message } from 'antd';
@@ -7,8 +8,12 @@ import { useEffect, useState } from 'react';
 type Props = {
   open: boolean;
   onClose: () => void;
-  beneficiary: CashIncentiveBeneficiary | null;
+  /** An existing beneficiary, or a youth not yet in the program (see addsToProgram). */
+  beneficiary: ReleaseRecipient | CashIncentiveBeneficiary | null;
   program: CashIncentiveProgram;
+  /** True when the recipient is not in the program yet and will be added on release. */
+  addsToProgram?: boolean;
+  onReleased?: () => void;
 };
 
 export default function AdminCashReleaseModal({
@@ -16,6 +21,8 @@ export default function AdminCashReleaseModal({
   onClose,
   beneficiary,
   program,
+  addsToProgram = false,
+  onReleased,
 }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [ackRef, setAckRef] = useState('');
@@ -32,8 +39,12 @@ export default function AdminCashReleaseModal({
 
   const handleSubmit = () => {
     setSubmitting(true);
+    const url = addsToProgram
+      ? route('admin.cash-incentives.youth.release', [program.id, beneficiary.youth_profile_id as number])
+      : route('admin.cash-incentives.releases.record', [program.id, beneficiary.id as number]);
+
     router.post(
-      route('admin.cash-incentives.releases.record', [program.id, beneficiary.id]),
+      url,
       {
         acknowledgment_reference: ackRef,
         remarks: remarks,
@@ -43,6 +54,7 @@ export default function AdminCashReleaseModal({
         onSuccess: () => {
           setSubmitting(false);
           message.success(`Cash incentive released to ${beneficiary.full_name}!`);
+          onReleased?.();
           onClose();
         },
         onError: (errs) => {
@@ -135,6 +147,13 @@ export default function AdminCashReleaseModal({
             />
           </div>
         </div>
+
+        {addsToProgram && (
+          <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+            This student is not in <b>{program.title}</b> yet. Confirming will add them to the program and record the
+            release in one step.
+          </p>
+        )}
       </div>
     </Modal>
   );

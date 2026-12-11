@@ -148,7 +148,7 @@ class StaffCashIncentiveBeneficiaryController extends Controller
             abort(404);
         }
 
-        $reason = $request->input('reason', 'Removed by staff');
+        $reason = $request->input('reason', 'Removed by ' . ($request->user()?->role ?? 'staff'));
         $this->selectionService->removeBeneficiary($beneficiary, $request->user(), $reason);
 
         return back()->with('success', 'Beneficiary removed from program.');

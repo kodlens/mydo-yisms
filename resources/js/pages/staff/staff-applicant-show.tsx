@@ -105,7 +105,7 @@ const StaffApplicantShow = ({ applicant }: Props) => {
 
           notification.error({
             message: 'Unable to update status',
-            description: 'Please check the form and try again.',
+            description: errors.registration_status ?? 'Please check the form and try again.',
             placement: 'topRight',
           });
         },

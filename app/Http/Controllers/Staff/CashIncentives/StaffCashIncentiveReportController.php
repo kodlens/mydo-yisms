@@ -17,6 +17,12 @@ class StaffCashIncentiveReportController extends Controller
         protected CashIncentiveReportService $reportService
     ) {}
 
+    /** Inertia page for this console; the admin console overrides it. */
+    protected function page(string $name): string
+    {
+        return "staff/cash-incentives/staff-{$name}";
+    }
+
     /**
      * Return JSON analytics for the program reports tab.
      */
@@ -46,7 +52,7 @@ class StaffCashIncentiveReportController extends Controller
 
         $report = $this->reportService->getIndividualBeneficiaryReport($beneficiary);
 
-        return Inertia::render('staff/cash-incentives/staff-cash-incentive-beneficiary-report-page', [
+        return Inertia::render($this->page('cash-incentive-beneficiary-report-page'), [
             'report' => $report,
         ]);
     }

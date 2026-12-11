@@ -15,7 +15,16 @@ class StaffSkOfficialController extends Controller
 {
     public function index(): Response
     {
-        return Inertia::render('staff/sk-officials/staff-sk-officials-page');
+        return Inertia::render($this->page('sk-officials-page'));
+    }
+
+    /**
+     * Inertia page for this console. The admin console extends this controller and
+     * renders its own copy of the page.
+     */
+    protected function page(string $name): string
+    {
+        return "staff/sk-officials/staff-{$name}";
     }
 
     public function getData(Request $req): JsonResponse

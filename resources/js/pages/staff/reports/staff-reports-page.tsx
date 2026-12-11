@@ -12,15 +12,11 @@ import {
   Table,
   Tabs,
   Tag,
-  Tooltip,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
   Banknote,
   BarChart3,
-  Calendar,
-  CheckCircle2,
-  Clock,
   Download,
   GraduationCap,
   MapPin,
@@ -31,6 +27,7 @@ import {
   Users,
 } from 'lucide-react';
 import { ReactElement, useMemo, useState } from 'react';
+import type { SharedData } from '@/types';
 
 type WeeklyFinancial = {
   week_key: string;
@@ -879,6 +876,6 @@ export default function StaffReportsPage({ reportData }: Props) {
   );
 }
 
-StaffReportsPage.layout = (page: ReactElement) => (
+StaffReportsPage.layout = (page: ReactElement<SharedData>) => (
   <StaffAuthLayout user={page.props.auth.user}>{page}</StaffAuthLayout>
 );

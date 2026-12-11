@@ -3,11 +3,11 @@ import { SharedData } from '@/types';
 import { Activity } from '@/types/activity';
 import { ActivityParticipant, ActivityParticipantSummary, ParticipantStatusFilter } from '@/types/activity-participant';
 import { ArrowLeftOutlined, CheckOutlined, CloseCircleOutlined, QuestionCircleOutlined } from '@ant-design/icons';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Input, Modal, Segmented, Table, Tag, Tooltip } from 'antd';
+import { Alert, App, Button, Dropdown, Empty, Input, Modal, Segmented, Table, Tag, Tooltip } from 'antd';
 import axios from 'axios';
-import { CalendarDays, MapPin, QrCode, RefreshCw, SearchX, TriangleAlert, UserCheck, UserX } from 'lucide-react';
+import { CalendarDays, CheckCircle2, ChevronDown, MapPin, Printer, QrCode, RefreshCw, SearchX, TriangleAlert, UserCheck, Users, UserX, XCircle } from 'lucide-react';
 import { ReactElement, ReactNode, useState } from 'react';
 
 const { Column } = Table;
@@ -183,13 +183,51 @@ const AdminActivityParticipantsPage = ({ activity }: Props) => {
                         Back to events &amp; activities
                     </Link>
 
-                    <Link
-                        href={`/admin/events-activities/${activity.id}/attendance`}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-emerald-800"
-                    >
-                        <QrCode size={14} />
-                        <span>Open Attendance Check-in</span>
-                    </Link>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Dropdown
+                            trigger={['click']}
+                            placement="bottomRight"
+                            menu={{
+                                items: [
+                                    {
+                                        key: 'print-all',
+                                        icon: <Users size={15} />,
+                                        label: 'Print All Youth Attendance',
+                                        onClick: () =>
+                                            router.visit(`/admin/events-activities/${activity.id}/attendance/print?filter=all`),
+                                    },
+                                    {
+                                        key: 'print-attended',
+                                        icon: <CheckCircle2 size={15} className="text-emerald-600" />,
+                                        label: 'Print Youth Who Attended',
+                                        onClick: () =>
+                                            router.visit(`/admin/events-activities/${activity.id}/attendance/print?filter=attended`),
+                                    },
+                                    {
+                                        key: 'print-unattended',
+                                        icon: <XCircle size={15} className="text-rose-600" />,
+                                        label: 'Print Youth Who Did Not Attend',
+                                        onClick: () =>
+                                            router.visit(`/admin/events-activities/${activity.id}/attendance/print?filter=unattended`),
+                                    },
+                                ],
+                            }}
+                        >
+                            <Button icon={<Printer size={14} />} className="text-xs font-semibold">
+                                <span className="inline-flex items-center gap-1">
+                                    Print Attendance <ChevronDown size={13} />
+                                </span>
+                            </Button>
+                        </Dropdown>
+
+                        <Link
+                            href={`/admin/events-activities/${activity.id}/attendance`}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-emerald-800"
+                        >
+                            <QrCode size={14} />
+                            <span>Open Attendance Check-in</span>
+                        </Link>
+                    </div>
                 </div>
 
                 <header>

@@ -20,9 +20,21 @@ use Inertia\Response;
 
 class StaffActivityAttendanceController extends Controller
 {
+    /** Shown as the recorder when a user has no name; the admin console overrides it. */
+    protected string $actorLabel = 'Staff';
+
     public function __construct(
         protected ActivityAttendanceService $attendanceService
     ) {}
+
+    /**
+     * Inertia page for this console. The admin console extends this controller and
+     * renders its own copies of the pages.
+     */
+    protected function page(string $name): string
+    {
+        return "staff/events-activities/staff-{$name}";
+    }
 
     /**
      * Dedicated attendance interface for an activity.
@@ -32,7 +44,7 @@ class StaffActivityAttendanceController extends Controller
         $activity = Activity::with('category:id,name')->findOrFail($id);
         $summary = $this->attendanceService->getSummary($activity);
 
-        return Inertia::render('staff/events-activities/staff-activity-attendance-page', [
+        return Inertia::render($this->page('activity-attendance-page'), [
             'activity' => [
                 'id' => $activity->id,
                 'title' => $activity->title,
@@ -108,7 +120,7 @@ class StaffActivityAttendanceController extends Controller
                 'attended_at' => optional($attendance?->attended_at)->toIso8601String(),
                 'remarks' => $attendance?->remarks,
                 'recorded_by_name' => $attendance
-                    ? (trim("{$attendance->recordedBy?->fname} {$attendance->recordedBy?->lname}") ?: ($attendance->recordedBy?->username ?? 'Staff'))
+                    ? (trim("{$attendance->recordedBy?->fname} {$attendance->recordedBy?->lname}") ?: ($attendance->recordedBy?->username ?? $this->actorLabel))
                     : null,
             ]);
         }
@@ -144,7 +156,7 @@ class StaffActivityAttendanceController extends Controller
                 'method' => $attendance->method,
                 'attended_at' => optional($attendance->attended_at)->toIso8601String(),
                 'remarks' => $attendance->remarks,
-                'recorded_by_name' => trim("{$attendance->recordedBy?->fname} {$attendance->recordedBy?->lname}") ?: ($attendance->recordedBy?->username ?? 'Staff'),
+                'recorded_by_name' => trim("{$attendance->recordedBy?->fname} {$attendance->recordedBy?->lname}") ?: ($attendance->recordedBy?->username ?? $this->actorLabel),
             ]);
         }
 
@@ -157,7 +169,7 @@ class StaffActivityAttendanceController extends Controller
         $staffUser = $request->user();
         $preparedBy = trim(implode(' ', array_filter([$staffUser?->fname, $staffUser?->mname, $staffUser?->lname]))) ?: ($staffUser?->username ?? 'MYDO Staff Officer');
 
-        return Inertia::render('staff/events-activities/staff-activity-attendance-print-page', [
+        return Inertia::render($this->page('activity-attendance-print-page'), [
             'activity' => [
                 'id' => $activity->id,
                 'title' => $activity->title,
@@ -215,7 +227,7 @@ class StaffActivityAttendanceController extends Controller
                 'remarks' => $record->remarks,
                 'recorded_by_name' => $record->method === ActivityAttendance::METHOD_SELF_QR
                     ? 'Self check-in'
-                    : (trim("{$record->recordedBy?->fname} {$record->recordedBy?->lname}") ?: ($record->recordedBy?->username ?? 'Staff')),
+                    : (trim("{$record->recordedBy?->fname} {$record->recordedBy?->lname}") ?: ($record->recordedBy?->username ?? $this->actorLabel)),
                 'latitude' => $record->latitude,
                 'longitude' => $record->longitude,
                 'location_accuracy' => $record->location_accuracy,
@@ -473,7 +485,7 @@ class StaffActivityAttendanceController extends Controller
 
                     ActivityLog::create([
                         'user_id' => $actor?->id,
-                        'actor_name' => trim("{$actor?->fname} {$actor?->lname}") ?: ($actor?->username ?? 'Staff'),
+                        'actor_name' => trim("{$actor?->fname} {$actor?->lname}") ?: ($actor?->username ?? $this->actorLabel),
                         'actor_role' => $actor?->role ?? 'staff',
                         'action' => 'activity_attendance.manual_added',
                         'description' => "Manually added {$fullName} to attendance for activity \"{$lockedActivity->title}\".",

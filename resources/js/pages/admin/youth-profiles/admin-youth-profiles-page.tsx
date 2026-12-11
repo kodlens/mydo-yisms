@@ -24,6 +24,7 @@ const statusOptions = [
   { label: 'Approved', value: 'approved' },
   { label: 'Rejected', value: 'rejected' },
   { label: 'College Students', value: 'enrolled' },
+  { label: 'SK Officials', value: 'sk' },
 ];
 
 const AdminYouthProfilesPage = () => {
@@ -184,6 +185,11 @@ const AdminYouthProfilesPage = () => {
                     className="text-left font-semibold text-slate-900 hover:text-green-700 transition-colors"
                   >
                     {[youth.lname, youth.fname, youth.mname].filter(Boolean).join(', ')}
+                    {youth.role === 'sk' && (
+                      <Tag color="geekblue" className="ml-1.5 text-[10px] font-bold">
+                        {youth.sk_position || 'SK Official'}
+                      </Tag>
+                    )}
                   </button>
                 )}
               />

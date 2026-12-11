@@ -13,7 +13,16 @@ class StaffYouthProfileController extends Controller
 {
     public function index(): Response
     {
-        return Inertia::render('staff/youth-profiles/staff-youth-profiles-page');
+        return Inertia::render($this->page('youth-profiles-page'));
+    }
+
+    /**
+     * Inertia page for this console. The admin console extends this controller and
+     * renders its own copy of the page.
+     */
+    protected function page(string $name): string
+    {
+        return "staff/youth-profiles/staff-{$name}";
     }
 
     public function getData(Request $req)
@@ -74,6 +83,8 @@ class StaffYouthProfileController extends Controller
             'is_active' => true,
             'approved_by' => $req->user()->id,
             'approved_at' => now(),
+            'rejected_by' => null,
+            'rejected_at' => null,
             'rejection_reason' => null,
         ]);
 
@@ -105,6 +116,11 @@ class StaffYouthProfileController extends Controller
             'status' => 'rejected',
             'is_active' => false,
             'rejection_reason' => $req->input('rejection_reason'),
+            'rejected_by' => $req->user()->id,
+            'rejected_at' => now(),
+            // A rejection replaces any earlier approval.
+            'approved_by' => null,
+            'approved_at' => null,
         ]);
 
         ActivityLogger::log(
