@@ -14,7 +14,7 @@ import StaffAuthLayout from '@/layouts/staff-auth-layout';
 import { SharedData } from '@/types';
 import { Head, Link, router } from '@inertiajs/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Dropdown, Segmented, Tag } from 'antd';
+import { Button, Dropdown, Segmented, Tag } from 'antd';
 import axios from 'axios';
 import {
   ArrowLeft,
@@ -23,6 +23,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Keyboard,
+  Lock,
   MapPin,
   Printer,
   RefreshCw,
@@ -43,6 +44,7 @@ type ActivityProps = {
   venue_address?: string | null;
   capacity?: number | null;
   category_name?: string;
+  has_ended?: boolean;
 };
 
 type Props = {
@@ -51,8 +53,8 @@ type Props = {
 };
 
 const StaffActivityAttendancePage = ({ activity, initialSummary }: Props) => {
-  const { notification } = App.useApp();
   const queryClient = useQueryClient();
+  const hasEnded = Boolean(activity.has_ended);
 
   const [inputMode, setInputMode] = useState<'qr' | 'manual'>('qr');
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -91,7 +93,7 @@ const StaffActivityAttendancePage = ({ activity, initialSummary }: Props) => {
 
   // Handle Recording Attendance (Shared for both QR scan & Manual entry)
   const handleRecordAttendance = async (code: string, remarks?: string, methodOverride?: 'qr' | 'manual') => {
-    if (submitting) return;
+    if (submitting || hasEnded) return;
 
     setSubmitting(true);
     setErrorMessage(null);
@@ -113,12 +115,15 @@ const StaffActivityAttendancePage = ({ activity, initialSummary }: Props) => {
         refetch();
         queryClient.invalidateQueries({ queryKey: ['staff-activity-youth-directory', activity.id] });
       }
-    } catch (err: any) {
+    } catch (err) {
+      const data = axios.isAxiosError<{ message?: string; errors?: Record<string, string[]> }>(err)
+        ? err.response?.data
+        : undefined;
       const msg =
-        err.response?.data?.errors?.duplicate?.[0] ||
-        err.response?.data?.errors?.reference_code?.[0] ||
-        err.response?.data?.errors?.activity?.[0] ||
-        err.response?.data?.message ||
+        data?.errors?.duplicate?.[0] ||
+        data?.errors?.reference_code?.[0] ||
+        data?.errors?.activity?.[0] ||
+        data?.message ||
         'Unable to record attendance. Please check the code and try again.';
 
       setErrorMessage(msg);
@@ -127,6 +132,7 @@ const StaffActivityAttendancePage = ({ activity, initialSummary }: Props) => {
       setSubmitting(false);
     }
   };
+
 
   // Handle Removal of an attendance record with reason
   const handleRemoveAttendance = async (attendanceId: number, reason: string) => {
@@ -186,6 +192,11 @@ const StaffActivityAttendancePage = ({ activity, initialSummary }: Props) => {
                 <Tag color={activity.status === 'published' ? 'green' : 'default'} className="uppercase text-[10px]">
                   {activity.status}
                 </Tag>
+                {hasEnded && (
+                  <Tag color="default" className="uppercase text-[10px]">
+                    Ended
+                  </Tag>
+                )}
               </div>
               <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
                 {activity.title}
@@ -194,13 +205,15 @@ const StaffActivityAttendancePage = ({ activity, initialSummary }: Props) => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <a
-              href="#youth-attendance-browser"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
-            >
-              <UserPlus className="h-4 w-4 text-emerald-700" />
-              <span>Browse &amp; Add Youth</span>
-            </a>
+            {!hasEnded && (
+              <a
+                href="#youth-attendance-browser"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+              >
+                <UserPlus className="h-4 w-4 text-emerald-700" />
+                <span>Browse &amp; Add Youth</span>
+              </a>
+            )}
 
             <Dropdown
               trigger={['click']}
@@ -297,6 +310,7 @@ const StaffActivityAttendancePage = ({ activity, initialSummary }: Props) => {
                 </div>
 
                 <Segmented
+                  disabled={hasEnded}
                   value={inputMode}
                   onChange={(val) => setInputMode(val as 'qr' | 'manual')}
                   options={[
@@ -335,7 +349,15 @@ const StaffActivityAttendancePage = ({ activity, initialSummary }: Props) => {
               </div>
 
               {/* Check-in Input Modes */}
-              {inputMode === 'qr' ? (
+              {hasEnded ? (
+                <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-10 text-center">
+                  <Lock className="h-6 w-6 text-slate-400" />
+                  <p className="text-sm font-semibold text-slate-700">This event has ended</p>
+                  <p className="max-w-sm text-xs text-slate-500">
+                    Check-in is closed. You can still review, print, or correct the recorded attendance.
+                  </p>
+                </div>
+              ) : inputMode === 'qr' ? (
                 <QrScanner
                   disabled={submitting}
                   onScan={(code) => handleRecordAttendance(code, undefined, 'qr')}
@@ -367,6 +389,7 @@ const StaffActivityAttendancePage = ({ activity, initialSummary }: Props) => {
         <YouthAttendanceBrowser
           activityId={activity.id}
           activityStatus={activity.status}
+          hasEnded={hasEnded}
           onChanged={() => refetch()}
         />
       </div>

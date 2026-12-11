@@ -65,6 +65,20 @@ const formatDate = (value?: string | null, withTime = false) => {
     return withTime ? dateTimeFormatter.format(parsed) : dateFormatter.format(parsed);
 };
 
+/** Mirrors Activity::hasEnded(): past ends_at, or past the end of the start day when there is no end time. */
+const hasActivityEnded = (row: { starts_at?: string | null; ends_at?: string | null }) => {
+    let end: Date | null = null;
+
+    if (row.ends_at) {
+        end = new Date(row.ends_at);
+    } else if (row.starts_at) {
+        end = new Date(row.starts_at);
+        end.setHours(23, 59, 59, 999);
+    }
+
+    return end !== null && !Number.isNaN(end.getTime()) && end.getTime() < Date.now();
+};
+
 const AdminEventsActivitiesPage = () => {
     const { notification, modal } = App.useApp();
 
@@ -570,12 +584,16 @@ const AdminEventsActivitiesPage = () => {
                                             menu={
                                                 {
                                                     items: [
-                                                        {
-                                                            label: 'Attendance & Check-in',
-                                                            key: `admin.events-activities.attendance.${row.id}`,
-                                                            icon: <QrCode size={15} />,
-                                                            onClick: () => handleViewAttendance(row),
-                                                        },
+                                                        ...(hasActivityEnded(row)
+                                                            ? []
+                                                            : [
+                                                                  {
+                                                                      label: 'Attendance & Check-in',
+                                                                      key: `admin.events-activities.attendance.${row.id}`,
+                                                                      icon: <QrCode size={15} />,
+                                                                      onClick: () => handleViewAttendance(row),
+                                                                  },
+                                                              ]),
                                                         {
                                                             label: row.pending_registrations_count
                                                                 ? `Manage sign-ups (${row.pending_registrations_count} to review)`

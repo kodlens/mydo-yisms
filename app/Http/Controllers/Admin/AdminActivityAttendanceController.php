@@ -38,6 +38,7 @@ class AdminActivityAttendanceController extends Controller
                 'venue_address' => $activity->venue_address,
                 'capacity' => $activity->capacity,
                 'category_name' => $activity->category?->name,
+                'has_ended' => $activity->hasEnded(),
             ],
             'initialSummary' => $summary,
         ]);

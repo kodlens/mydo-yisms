@@ -69,6 +69,20 @@ const formatDate = (value?: string | null, withTime = false) => {
     return withTime ? dateTimeFormatter.format(parsed) : dateFormatter.format(parsed);
 };
 
+/** Mirrors Activity::hasEnded(): past ends_at, or past the end of the start day when there is no end time. */
+const hasActivityEnded = (row: { starts_at?: string | null; ends_at?: string | null }) => {
+    let end: Date | null = null;
+
+    if (row.ends_at) {
+        end = new Date(row.ends_at);
+    } else if (row.starts_at) {
+        end = new Date(row.starts_at);
+        end.setHours(23, 59, 59, 999);
+    }
+
+    return end !== null && !Number.isNaN(end.getTime()) && end.getTime() < Date.now();
+};
+
 const StaffEventsActivitiesPage = () => {
     const { notification, modal } = App.useApp();
 
@@ -588,12 +602,17 @@ const StaffEventsActivitiesPage = () => {
                                                             icon: <Camera size={15} />,
                                                             onClick: () => handleViewSkEvidence(row),
                                                         },
-                                                        {
-                                                            label: 'Attendance & Check-in',
-                                                            key: `staff.events-activities.attendance.${row.id}`,
-                                                            icon: <QrCode size={15} />,
-                                                            onClick: () => router.visit(`/staff/events-activities/${row.id}/attendance`),
-                                                        },
+                                                        ...(hasActivityEnded(row)
+                                                            ? []
+                                                            : [
+                                                                  {
+                                                                      label: 'Attendance & Check-in',
+                                                                      key: `staff.events-activities.attendance.${row.id}`,
+                                                                      icon: <QrCode size={15} />,
+                                                                      onClick: () =>
+                                                                          router.visit(`/staff/events-activities/${row.id}/attendance`),
+                                                                  },
+                                                              ]),
                                                         {
                                                             label: 'Print Youth Attendance',
                                                             key: `staff.events-activities.print.${row.id}`,

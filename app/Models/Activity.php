@@ -46,6 +46,17 @@ class Activity extends Model
         ];
     }
 
+    /**
+     * Whether the activity is already over: past its end time, or past the
+     * end of its start day when no end time is set.
+     */
+    public function hasEnded(): bool
+    {
+        $end = $this->ends_at ?? $this->starts_at?->endOfDay();
+
+        return $end !== null && $end->isPast();
+    }
+
     public function category(): BelongsTo
     {
         return $this->belongsTo(ActivityCategory::class, 'activity_category_id');

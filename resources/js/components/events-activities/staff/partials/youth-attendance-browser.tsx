@@ -60,12 +60,15 @@ type FilterType = 'all' | 'registered' | 'unregistered' | 'attended' | 'unattend
 type Props = {
   activityId: number;
   activityStatus: string;
+  /** Once the event is over, adding youth or marking them present is blocked. */
+  hasEnded?: boolean;
   onChanged?: () => void;
 };
 
 export default function YouthAttendanceBrowser({
   activityId,
   activityStatus,
+  hasEnded = false,
   onChanged,
 }: Props) {
   const { notification } = App.useApp();
@@ -79,6 +82,7 @@ export default function YouthAttendanceBrowser({
   const [loadingYouthId, setLoadingYouthId] = useState<number | null>(null);
 
   const isActivityLocked = activityStatus === 'cancelled' || activityStatus === 'draft';
+  const isAddLocked = isActivityLocked || hasEnded;
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -434,7 +438,7 @@ export default function YouthAttendanceBrowser({
                       <Button
                         size="small"
                         loading={isBusy}
-                        disabled={isActivityLocked}
+                        disabled={isAddLocked}
                         icon={<UserPlus size={14} />}
                         onClick={() => handleManualAdd(row, 'register')}
                         className="text-xs font-medium"
@@ -448,7 +452,7 @@ export default function YouthAttendanceBrowser({
                     type="primary"
                     size="small"
                     loading={isBusy}
-                    disabled={isActivityLocked}
+                    disabled={isAddLocked}
                     icon={<UserCheck size={14} />}
                     onClick={() => handleManualAdd(row, 'attend')}
                     className="!bg-emerald-700 hover:!bg-emerald-800 text-xs font-semibold"

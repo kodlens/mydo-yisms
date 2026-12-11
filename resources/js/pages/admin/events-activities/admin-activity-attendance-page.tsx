@@ -20,6 +20,7 @@ import {
   CalendarDays,
   Camera,
   Keyboard,
+  Lock,
   MapPin,
   RefreshCw,
   Users,
@@ -37,6 +38,7 @@ type ActivityProps = {
   venue_address?: string | null;
   capacity?: number | null;
   category_name?: string;
+  has_ended?: boolean;
 };
 
 type Props = {
@@ -45,6 +47,7 @@ type Props = {
 };
 
 const AdminActivityAttendancePage = ({ activity, initialSummary }: Props) => {
+  const hasEnded = Boolean(activity.has_ended);
   const [inputMode, setInputMode] = useState<'qr' | 'manual'>('qr');
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [confirmation, setConfirmation] = useState<ConfirmationData | null>(null);
@@ -79,7 +82,7 @@ const AdminActivityAttendancePage = ({ activity, initialSummary }: Props) => {
   const totalAttendees: number = data?.attendances?.total ?? 0;
 
   const handleRecordAttendance = async (code: string, remarks?: string, methodOverride?: 'qr' | 'manual') => {
-    if (submitting) return;
+    if (submitting || hasEnded) return;
 
     setSubmitting(true);
     setErrorMessage(null);
@@ -100,12 +103,15 @@ const AdminActivityAttendancePage = ({ activity, initialSummary }: Props) => {
         setConfirmation(response.data.data);
         refetch();
       }
-    } catch (err: any) {
+    } catch (err) {
+      const data = axios.isAxiosError<{ message?: string; errors?: Record<string, string[]> }>(err)
+        ? err.response?.data
+        : undefined;
       const msg =
-        err.response?.data?.errors?.duplicate?.[0] ||
-        err.response?.data?.errors?.reference_code?.[0] ||
-        err.response?.data?.errors?.activity?.[0] ||
-        err.response?.data?.message ||
+        data?.errors?.duplicate?.[0] ||
+        data?.errors?.reference_code?.[0] ||
+        data?.errors?.activity?.[0] ||
+        data?.message ||
         'Unable to record attendance. Please check the code and try again.';
 
       setErrorMessage(msg);
@@ -171,6 +177,11 @@ const AdminActivityAttendancePage = ({ activity, initialSummary }: Props) => {
                 <Tag color={activity.status === 'published' ? 'green' : 'default'} className="text-[10px] uppercase">
                   {activity.status}
                 </Tag>
+                {hasEnded && (
+                  <Tag color="default" className="text-[10px] uppercase">
+                    Ended
+                  </Tag>
+                )}
               </div>
               <h1 className="text-2xl font-extrabold tracking-tight text-stone-900">
                 {activity.title}
@@ -234,6 +245,7 @@ const AdminActivityAttendancePage = ({ activity, initialSummary }: Props) => {
                 </div>
 
                 <Segmented
+                  disabled={hasEnded}
                   value={inputMode}
                   onChange={(val) => setInputMode(val as 'qr' | 'manual')}
                   options={[
@@ -270,7 +282,15 @@ const AdminActivityAttendancePage = ({ activity, initialSummary }: Props) => {
                 />
               </div>
 
-              {inputMode === 'qr' ? (
+              {hasEnded ? (
+                <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-stone-300 bg-stone-50 px-4 py-10 text-center">
+                  <Lock className="h-6 w-6 text-stone-400" />
+                  <p className="text-sm font-semibold text-stone-700">This event has ended</p>
+                  <p className="max-w-sm text-xs text-stone-500">
+                    Check-in is closed. You can still review or correct the recorded attendance.
+                  </p>
+                </div>
+              ) : inputMode === 'qr' ? (
                 <QrScanner
                   disabled={submitting}
                   onScan={(code) => handleRecordAttendance(code, undefined, 'qr')}

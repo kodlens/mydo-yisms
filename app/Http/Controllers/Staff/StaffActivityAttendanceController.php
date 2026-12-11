@@ -43,6 +43,7 @@ class StaffActivityAttendanceController extends Controller
                 'venue_address' => $activity->venue_address,
                 'capacity' => $activity->capacity,
                 'category_name' => $activity->category?->name,
+                'has_ended' => $activity->hasEnded(),
             ],
             'initialSummary' => $summary,
         ]);
@@ -385,6 +386,13 @@ class StaffActivityAttendanceController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => "Cannot modify participants or attendance while this activity is {$activity->status}.",
+            ], 422);
+        }
+
+        if ($activity->hasEnded()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot add participants or record attendance: this activity has already ended.',
             ], 422);
         }
 

@@ -58,6 +58,12 @@ class ActivityAttendanceService
                 ]);
             }
 
+            if ($lockedActivity->hasEnded()) {
+                throw ValidationException::withMessages([
+                    'activity' => 'Cannot record attendance: this activity has already ended.',
+                ]);
+            }
+
             // Find youth profile by reference code with row locking
             $youthProfile = YouthProfile::where('reference_code', $cleanCode)
                 ->lockForUpdate()
