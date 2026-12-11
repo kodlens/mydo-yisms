@@ -6,6 +6,7 @@ use App\Models\Activity;
 use App\Models\ActivityLog;
 use App\Models\CashIncentiveBeneficiary;
 use App\Models\CashIncentiveProgram;
+use App\Models\CashIncentiveRelease;
 use App\Models\CashIncentiveStatusHistory;
 use App\Models\User;
 use App\Models\YouthProfile;
@@ -102,6 +103,10 @@ class BeneficiarySelectionService
             ])
             ->whereDoesntHave('cashIncentiveBeneficiaries', function ($q) use ($program) {
                 $q->where('program_id', $program->id);
+            })
+            // Youth already paid by another program cannot receive again.
+            ->whereDoesntHave('cashIncentiveBeneficiaries', function ($q) {
+                $q->whereHas('release', fn ($r) => $r->where('status', 'released'));
             });
 
         if ($search !== '') {
@@ -194,6 +199,16 @@ class BeneficiarySelectionService
 
                 throw ValidationException::withMessages([
                     'youth_profile_id' => "{$name} has not attended any MYDO event yet and cannot be added to this program.",
+                ]);
+            }
+
+            // A youth receives a cash incentive from one program only.
+            $receivedElsewhere = CashIncentiveRelease::receivedInOtherProgram($youth->id, $lockedProgram->id);
+            if ($receivedElsewhere) {
+                $name = trim("{$youth->fname} {$youth->lname}") ?: 'This youth member';
+
+                throw ValidationException::withMessages([
+                    'youth_profile_id' => $receivedElsewhere->otherProgramMessage($name),
                 ]);
             }
 

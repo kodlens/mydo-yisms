@@ -8,14 +8,41 @@ use App\Http\Requests\CashIncentives\UpdateReleaseStatusRequest;
 use App\Models\CashIncentiveBeneficiary;
 use App\Models\CashIncentiveProgram;
 use App\Models\CashIncentiveRelease;
+use App\Models\YouthProfile;
+use App\Services\CashIncentives\BeneficiarySelectionService;
 use App\Services\CashIncentives\CashReleaseService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class StaffCashIncentiveReleaseController extends Controller
 {
     public function __construct(
         protected CashReleaseService $releaseService
     ) {}
+
+    /**
+     * Release cash to a youth straight from the student list: adds them to the
+     * program when they are not in it yet, then records the release. Both steps
+     * run in one transaction, so a failed release does not leave a half-added
+     * beneficiary behind.
+     */
+    public function releaseToYouth(
+        RecordCashReleaseRequest $request,
+        CashIncentiveProgram $program,
+        YouthProfile $youth,
+        BeneficiarySelectionService $selectionService
+    ) {
+        $release = DB::transaction(function () use ($request, $program, $youth, $selectionService) {
+            $beneficiary = CashIncentiveBeneficiary::where('program_id', $program->id)
+                ->where('youth_profile_id', $youth->id)
+                ->first()
+                ?? $selectionService->selectBeneficiary($program, $youth->id, $request->user(), $request->validated('remarks'));
+
+            return $this->releaseService->recordCashRelease($beneficiary, $request->validated(), $request->user());
+        });
+
+        return back()->with('success', "Cash incentive of ₱" . number_format($release->amount, 2) . " released successfully.");
+    }
 
     /**
      * Record actual financial release to a beneficiary.

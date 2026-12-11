@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -60,5 +61,40 @@ class CashIncentiveRelease extends Model
     public function statusHistories(): HasMany
     {
         return $this->hasMany(CashIncentiveStatusHistory::class, 'release_id');
+    }
+
+    /**
+     * Cash actually released to a youth, optionally ignoring one program.
+     * A youth may receive a cash incentive from one program only.
+     */
+    public function scopeReleasedToYouth(Builder $query, int $youthProfileId, ?int $exceptProgramId = null): Builder
+    {
+        return $query->where('status', 'released')
+            ->whereHas('beneficiary', fn ($b) => $b->where('youth_profile_id', $youthProfileId))
+            ->when($exceptProgramId, fn ($q) => $q->where('program_id', '!=', $exceptProgramId));
+    }
+
+    /**
+     * The release this youth already received from a program other than the given one, if any.
+     */
+    public static function receivedInOtherProgram(int $youthProfileId, int $programId): ?self
+    {
+        return static::releasedToYouth($youthProfileId, $programId)
+            ->with('program')
+            ->latest('actual_release_date')
+            ->first();
+    }
+
+    /**
+     * Error shown when a youth who was already paid by another program is added or paid again.
+     */
+    public function otherProgramMessage(string $youthName): string
+    {
+        $title = $this->program?->title ?? 'another program';
+        $date = $this->actual_release_date?->format('M d, Y');
+
+        return "{$youthName} already received a cash incentive from \"{$title}\"" .
+            ($date ? " on {$date}" : '') .
+            ' and cannot receive from another program.';
     }
 }

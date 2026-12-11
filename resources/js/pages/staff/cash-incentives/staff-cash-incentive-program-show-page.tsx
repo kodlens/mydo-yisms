@@ -1,4 +1,4 @@
-import CashReleaseModal from '@/components/cash-incentives/staff/partials/cash-release-modal';
+import CashReleaseModal, { type ReleaseRecipient } from '@/components/cash-incentives/staff/partials/cash-release-modal';
 import DistributionBarangayTable from '@/components/cash-incentives/staff/partials/distribution-barangay-table';
 import DistributionEducationTable from '@/components/cash-incentives/staff/partials/distribution-education-table';
 import IndividualBeneficiaryLedgerModal from '@/components/cash-incentives/staff/partials/individual-beneficiary-ledger-modal';
@@ -25,6 +25,7 @@ import {
   Input,
   Modal,
   Select,
+  Spin,
   Table,
   Tabs,
   Tag,
@@ -33,33 +34,34 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import {
   ArrowLeft,
-  Banknote,
-  CheckCircle2,
   CheckSquare,
-  Coins,
   Download,
   Edit,
   FileText,
-  Filter,
-  GraduationCap,
   ListChecks,
+  Plus,
   MapPin,
   MoreVertical,
-  Plus,
   RotateCcw,
   Search,
   Trash2,
-  UserCheck,
   Users,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { type ComponentProps, useEffect, useState } from 'react';
+import { User } from '@/types';
+
+/** Shape of the reports summary endpoint, as the two distribution tables read it. */
+type ProgramReports = {
+  by_barangay?: ComponentProps<typeof DistributionBarangayTable>['data'];
+  by_education?: ComponentProps<typeof DistributionEducationTable>['data'];
+};
 
 type Props = {
   program: CashIncentiveProgram;
   summary: CashIncentiveProgramSummary;
   beneficiaries: CashIncentiveBeneficiary[];
   barangays: { brgyCode: string; brgyDesc: string }[];
-  auth: { user: any };
+  auth: { user: User };
 };
 
 export default function StaffCashIncentiveProgramShowPage({
@@ -73,6 +75,8 @@ export default function StaffCashIncentiveProgramShowPage({
 
   // Modals state
   const [validatingYouth, setValidatingYouth] = useState<ProgramStudentRow | null>(null);
+  const [releaseRecipient, setReleaseRecipient] = useState<ReleaseRecipient | null>(null);
+  const [releaseAddsToProgram, setReleaseAddsToProgram] = useState(false);
   const [addingYouthId, setAddingYouthId] = useState<number | null>(null);
   const [editProgramModalOpen, setEditProgramModalOpen] = useState(false);
   const [releaseModalOpen, setReleaseModalOpen] = useState(false);
@@ -87,33 +91,6 @@ export default function StaffCashIncentiveProgramShowPage({
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [brgyFilter, setBrgyFilter] = useState<string>('all');
-
-  // Reports data
-  const [reportsLoading, setReportsLoading] = useState(false);
-  const [reportsData, setReportsData] = useState<any>(null);
-
-  const fetchReports = async () => {
-    setReportsLoading(true);
-    try {
-      const res = await fetch(route('staff.cash-incentives.reports.summary', program.id), {
-        headers: { Accept: 'application/json' },
-      });
-      if (res.ok) {
-        const json = await res.json();
-        setReportsData(json);
-      }
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setReportsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (activeTab === 'reports') {
-      fetchReports();
-    }
-  }, [activeTab]);
 
   // Student list: every youth who attended at least one event, loaded from the
   // server page by page. Filters are applied server-side.
@@ -153,21 +130,35 @@ export default function StaffCashIncentiveProgramShowPage({
     placeholderData: keepPreviousData,
   });
 
+  // Reports tab: loaded with axios only while the tab is open, and refreshed
+  // after any add / release / undo through the same listVersion as the list.
+  const {
+    data: reportsData,
+    isFetching: reportsLoading,
+    isError: reportsError,
+  } = useQuery({
+    queryKey: ['program-reports', program.id, listVersion],
+    queryFn: async () =>
+      (await axios.get<ProgramReports>(route('staff.cash-incentives.reports.summary', program.id))).data,
+    enabled: activeTab === 'reports',
+  });
+
   const students = studentsData?.data ?? [];
   const totalStudents = studentsData?.total ?? 0;
   const isQuotaFull = beneficiaries.length >= program.max_beneficiaries;
 
-  const handleAddToProgram = (row: ProgramStudentRow, onAdded?: () => void) => {
+  /**
+   * Release cash straight from the Validate window. A student not yet in the
+   * program is added to it and released in one step on the server.
+   */
+  const handleAddToProgram = (row: ProgramStudentRow) => {
     setAddingYouthId(row.youth_profile_id);
     router.post(
       route('staff.cash-incentives.beneficiaries.select', program.id),
       { youth_profile_id: row.youth_profile_id },
       {
         preserveScroll: true,
-        onSuccess: () => {
-          message.success(`${row.full_name} added to this program.`);
-          onAdded?.();
-        },
+        onSuccess: () => message.success(`${row.full_name} added to this program.`),
         onError: (errs) => {
           const firstErr = Object.values(errs)[0];
           message.error(firstErr ? String(firstErr) : 'Could not add this student.');
@@ -177,10 +168,28 @@ export default function StaffCashIncentiveProgramShowPage({
     );
   };
 
-  const handleOpenRelease = (b: CashIncentiveBeneficiary) => {
-    setSelectedBeneficiary(b);
+  const handleReleaseFromValidate = (row: ProgramStudentRow) => {
+    const b = row.beneficiary;
+    if (b) {
+      setReleaseRecipient(b);
+      setReleaseAddsToProgram(false);
+    } else {
+      setReleaseRecipient({
+        full_name: row.full_name,
+        reference_code: row.reference_code ?? '',
+        barangay: row.barangay,
+        youth_profile_id: row.youth_profile_id,
+      });
+      setReleaseAddsToProgram(true);
+    }
+    setValidatingYouth(null);
     setReleaseModalOpen(true);
   };
+
+  const validatingStatus = validatingYouth?.beneficiary?.release?.status;
+  const validatingReleased = validatingStatus === 'released';
+  const validatingBlocked = !validatingYouth?.beneficiary && isQuotaFull;
+  const validatingPaidElsewhere = !validatingReleased && !!validatingYouth?.received_other_program;
 
   const handleOpenLedger = (b: CashIncentiveBeneficiary) => {
     setSelectedBeneficiary(b);
@@ -283,7 +292,7 @@ export default function StaffCashIncentiveProgramShowPage({
       key: 'name',
       render: (_, row) => {
         const b = row.beneficiary;
-        const isPendingRelease = !!b && b.release?.status !== 'released';
+        const isPendingRelease = !!b && b.release?.status !== 'released' && !row.received_other_program;
 
         return (
           <div className="flex items-center gap-3">
@@ -358,16 +367,29 @@ export default function StaffCashIncentiveProgramShowPage({
       align: 'center',
       render: (_, row) => {
         const b = row.beneficiary;
+        const other = row.received_other_program;
+        const isReleased = b?.release?.status === 'released';
+        const otherTag =
+          other && !isReleased ? (
+            <Tag color="orange" className="m-0 mt-1 text-[11px] whitespace-normal">
+              Received from {other.program_title ?? 'another program'}
+              {other.released_at ? ` · ${other.released_at}` : ''}
+            </Tag>
+          ) : null;
+
         if (!b) {
           return (
-            <Tag color="default" className="m-0 text-[11px]">
-              Not in program
-            </Tag>
+            <div className="flex flex-col items-center">
+              <Tag color="default" className="m-0 text-[11px]">
+                Not in program
+              </Tag>
+              {otherTag}
+            </div>
           );
         }
-        const isReleased = b.release?.status === 'released';
         return (
           <div>
+            {otherTag}
             <ReleaseStatusBadge status={b.release?.status} />
             {isReleased && b.release?.actual_release_date && (
               <span className="text-[10px] text-slate-400 block mt-0.5">{b.release.actual_release_date}</span>
@@ -397,43 +419,25 @@ export default function StaffCashIncentiveProgramShowPage({
         };
 
         return (
-          <div className="flex items-center justify-end gap-1.5">
-            {!b ? (
-              <Button
-                size="small"
-                icon={<Plus size={13} />}
-                loading={addingYouthId === row.youth_profile_id}
-                disabled={isQuotaFull || (addingYouthId !== null && addingYouthId !== row.youth_profile_id)}
-                title={isQuotaFull ? `Program limit of ${program.max_beneficiaries} students reached` : undefined}
-                onClick={() => handleAddToProgram(row)}
-                className="text-xs font-semibold"
-              >
-                Add to Program
-              </Button>
-            ) : !isReleased ? (
-              <Button
-                type="primary"
-                size="small"
-                onClick={() => handleOpenRelease(b)}
-                className="!bg-emerald-600 hover:!bg-emerald-700 text-xs font-bold inline-flex items-center gap-1 shadow-xs"
-              >
-                <Banknote size={13} /> Release Cash ({formattedAmount})
-              </Button>
-            ) : (
-              <Button
-                size="small"
-                onClick={() => handleOpenLedger(b)}
-                className="text-xs font-semibold text-emerald-800 bg-emerald-50 border-emerald-200"
-              >
-                View Dossier
-              </Button>
-            )}
-
+          <div className="flex items-center justify-end">
             <Dropdown
               trigger={['click']}
               menu={{
                 items: !b
-                  ? [validateItem]
+                  ? [
+                      validateItem,
+                      {
+                        key: 'add',
+                        icon: <Plus size={14} />,
+                        label: row.received_other_program
+                          ? 'Add to Program (received from another program)'
+                          : isQuotaFull
+                            ? `Add to Program (full: ${program.max_beneficiaries})`
+                            : 'Add to Program',
+                        disabled: !!row.received_other_program || isQuotaFull || addingYouthId !== null,
+                        onClick: () => handleAddToProgram(row),
+                      },
+                    ]
                   : [
                       validateItem,
                       {
@@ -469,7 +473,9 @@ export default function StaffCashIncentiveProgramShowPage({
   ];
 
   // Students on this page who are in the program and still awaiting their cash
+  // (those already paid by another program cannot be released here)
   const pendingOnPage = students
+    .filter((s) => !s.received_other_program)
     .map((s) => s.beneficiary)
     .filter((b): b is CashIncentiveBeneficiary => !!b && b.release?.status !== 'released');
 
@@ -693,21 +699,31 @@ export default function StaffCashIncentiveProgramShowPage({
                       </Button>
                     </div>
 
-                    {/* Barangay Distribution */}
-                    <div>
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
-                        1. Distribution by Barangay
-                      </h4>
-                      <DistributionBarangayTable data={reportsData?.by_barangay || []} />
-                    </div>
+                    {reportsError && (
+                      <p className="text-xs font-semibold text-rose-600">
+                        Could not load the reports. Refresh the page and try again.
+                      </p>
+                    )}
 
-                    {/* Educational Status Distribution */}
-                    <div>
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
-                        2. Recipients by Educational Status
-                      </h4>
-                      <DistributionEducationTable data={reportsData?.by_education || []} />
-                    </div>
+                    <Spin spinning={reportsLoading}>
+                      <div className="space-y-6">
+                        {/* Barangay Distribution */}
+                        <div>
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
+                            1. Distribution by Barangay
+                          </h4>
+                          <DistributionBarangayTable data={reportsData?.by_barangay || []} />
+                        </div>
+
+                        {/* Educational Status Distribution */}
+                        <div>
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
+                            2. Recipients by Educational Status
+                          </h4>
+                          <DistributionEducationTable data={reportsData?.by_education || []} />
+                        </div>
+                      </div>
+                    </Spin>
                   </div>
                 ),
               },
@@ -727,17 +743,18 @@ export default function StaffCashIncentiveProgramShowPage({
         }
         youthName={validatingYouth?.full_name}
         onSelect={() => {
-          if (validatingYouth) handleAddToProgram(validatingYouth, () => setValidatingYouth(null));
+          if (validatingYouth) handleReleaseFromValidate(validatingYouth);
         }}
         selectLabel={
-          validatingYouth?.beneficiary
-            ? 'Already in Program'
-            : isQuotaFull
-              ? `Program Full (${program.max_beneficiaries})`
-              : 'Add to Program'
+          validatingReleased
+            ? 'Already Released'
+            : validatingPaidElsewhere
+              ? 'Received from Another Program'
+              : validatingBlocked
+                ? `Program Full (${program.max_beneficiaries})`
+                : `Release Cash (${formattedAmount})`
         }
-        selectDisabled={!!validatingYouth?.beneficiary || isQuotaFull || addingYouthId !== null}
-        selectLoading={addingYouthId !== null && addingYouthId === validatingYouth?.youth_profile_id}
+        selectDisabled={validatingReleased || validatingPaidElsewhere || validatingBlocked}
       />
 
       {/* Program Settings Modal */}
@@ -751,7 +768,8 @@ export default function StaffCashIncentiveProgramShowPage({
       <CashReleaseModal
         open={releaseModalOpen}
         onClose={() => setReleaseModalOpen(false)}
-        beneficiary={selectedBeneficiary}
+        beneficiary={releaseRecipient}
+        addsToProgram={releaseAddsToProgram}
         program={program}
       />
 

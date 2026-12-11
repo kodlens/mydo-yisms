@@ -47,6 +47,17 @@ class CashReleaseService
                 ]);
             }
 
+            // A youth receives a cash incentive from one program only.
+            $receivedElsewhere = CashIncentiveRelease::receivedInOtherProgram($beneficiary->youth_profile_id, $program->id);
+            if ($receivedElsewhere) {
+                $youth = $beneficiary->youthProfile;
+                $name = trim("{$youth?->fname} {$youth?->lname}") ?: 'This youth member';
+
+                throw ValidationException::withMessages([
+                    'release' => $receivedElsewhere->otherProgramMessage($name),
+                ]);
+            }
+
             $expectedAmount = (float) $program->amount_per_beneficiary;
             $releaseDate = !empty($data['actual_release_date'])
                 ? \Carbon\Carbon::parse($data['actual_release_date'])

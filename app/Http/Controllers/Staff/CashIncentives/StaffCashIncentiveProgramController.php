@@ -8,6 +8,7 @@ use App\Http\Requests\CashIncentives\UpdateCashIncentiveProgramRequest;
 use App\Models\Barangay;
 use App\Models\CashIncentiveBeneficiary;
 use App\Models\CashIncentiveProgram;
+use App\Models\CashIncentiveRelease;
 use App\Models\YouthProfile;
 use App\Services\CashIncentives\BeneficiarySelectionService;
 use App\Services\CashIncentives\ProgramManagementService;
@@ -221,8 +222,18 @@ class StaffCashIncentiveProgramController extends Controller
 
         $paginator = $query->orderBy('lname')->orderBy('fname')->paginate($perPage);
 
-        $rows = collect($paginator->items())->map(function (YouthProfile $youth) {
+        // Youth on this page who were already paid by another program; they cannot receive again.
+        $paidElsewhere = CashIncentiveRelease::query()
+            ->where('status', 'released')
+            ->where('program_id', '!=', $program->id)
+            ->whereHas('beneficiary', fn ($b) => $b->whereIn('youth_profile_id', collect($paginator->items())->pluck('id')))
+            ->with(['program:id,title', 'beneficiary:id,youth_profile_id'])
+            ->get()
+            ->keyBy(fn (CashIncentiveRelease $r) => $r->beneficiary->youth_profile_id);
+
+        $rows = collect($paginator->items())->map(function (YouthProfile $youth) use ($paidElsewhere) {
             $beneficiary = $youth->cashIncentiveBeneficiaries->first();
+            $otherRelease = $paidElsewhere->get($youth->id);
 
             return [
                 'youth_profile_id' => $youth->id,
@@ -236,6 +247,11 @@ class StaffCashIncentiveProgramController extends Controller
                 'events_attended_count' => (int) $youth->events_attended_count,
                 'events_joined_count' => (int) $youth->events_joined_count,
                 'beneficiary' => $beneficiary ? $this->beneficiaryRow($beneficiary) : null,
+                'received_other_program' => $otherRelease ? [
+                    'program_id' => $otherRelease->program_id,
+                    'program_title' => $otherRelease->program?->title,
+                    'released_at' => $otherRelease->actual_release_date?->format('M d, Y'),
+                ] : null,
             ];
         });
 

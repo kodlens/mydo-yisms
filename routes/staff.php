@@ -96,6 +96,7 @@ Route::middleware(['auth', 'role:staff'])->prefix('staff')->name('staff.')->grou
         Route::delete('/{program}/beneficiaries/{beneficiary}', [StaffCashIncentiveBeneficiaryController::class, 'destroy'])->name('beneficiaries.destroy');
 
         // Cash Release Management
+        Route::post('/{program}/youth/{youth}/release', [StaffCashIncentiveReleaseController::class, 'releaseToYouth'])->name('youth.release');
         Route::post('/{program}/releases/{beneficiary}/record', [StaffCashIncentiveReleaseController::class, 'record'])->name('releases.record');
         Route::post('/{program}/releases/{beneficiary}/revert', [StaffCashIncentiveReleaseController::class, 'revert'])->name('releases.revert');
         Route::post('/{program}/releases/batch', [StaffCashIncentiveReleaseController::class, 'batch'])->name('releases.batch');

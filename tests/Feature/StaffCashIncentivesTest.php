@@ -602,3 +602,162 @@ test('program student list shows youth who attended an event with their program 
         ->json('data'))->pluck('youth_profile_id');
     expect($notInIds->all())->toBe([$notInProgram->id]);
 });
+
+test('releasing cash to a validated youth adds them to the program and releases in one step', function () {
+    $staff = makeStaffUser();
+    $program = makeEventProgram();
+    $youth = makeYouthProfile();
+
+    $this->actingAs($staff, 'web')
+        ->post("/staff/cash-incentives/{$program->id}/youth/{$youth->id}/release", [
+            'acknowledgment_reference' => 'PR-EVT-001',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $beneficiary = CashIncentiveBeneficiary::where('program_id', $program->id)
+        ->where('youth_profile_id', $youth->id)
+        ->first();
+    expect($beneficiary)->not->toBeNull();
+
+    $this->assertDatabaseHas('cash_incentive_releases', [
+        'program_id' => $program->id,
+        'beneficiary_id' => $beneficiary->id,
+        'status' => 'released',
+        'amount' => 2000,
+    ]);
+
+    // A second release to the same youth is refused, and no duplicate beneficiary is created.
+    $this->actingAs($staff, 'web')
+        ->post("/staff/cash-incentives/{$program->id}/youth/{$youth->id}/release", [])
+        ->assertSessionHasErrors('release');
+
+    expect(CashIncentiveBeneficiary::where('program_id', $program->id)->where('youth_profile_id', $youth->id)->count())->toBe(1);
+});
+
+test('releasing cash to a youth with no event attendance is refused and nothing is saved', function () {
+    $staff = makeStaffUser();
+    $program = makeEventProgram();
+    $nonAttendee = YouthProfile::create([
+        'fname' => 'Absent',
+        'lname' => 'Cuatro',
+        'email' => 'absent_' . Str::random(6) . '@example.com',
+        'password' => bcrypt('password'),
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($staff, 'web')
+        ->post("/staff/cash-incentives/{$program->id}/youth/{$nonAttendee->id}/release", [])
+        ->assertSessionHasErrors('youth_profile_id');
+
+    $this->assertDatabaseMissing('cash_incentive_beneficiaries', [
+        'program_id' => $program->id,
+        'youth_profile_id' => $nonAttendee->id,
+    ]);
+});
+
+// --- One cash incentive per youth across programs ----------------------------
+
+function paidInProgram(User $staff, YouthProfile $youth): CashIncentiveProgram
+{
+    $paidProgram = makeEventProgram();
+    test()->actingAs($staff, 'web')
+        ->post("/staff/cash-incentives/{$paidProgram->id}/youth/{$youth->id}/release", [])
+        ->assertSessionHasNoErrors();
+
+    return $paidProgram;
+}
+
+test('a youth already paid by another program cannot be added or paid in a new program', function () {
+    $staff = makeStaffUser();
+    $youth = makeYouthProfile();
+    $paidProgram = paidInProgram($staff, $youth);
+    $program = makeEventProgram();
+
+    // Add to program: refused, naming the program that already paid them
+    $this->actingAs($staff, 'web')
+        ->post("/staff/cash-incentives/{$program->id}/beneficiaries/select", ['youth_profile_id' => $youth->id])
+        ->assertSessionHasErrors('youth_profile_id');
+
+    expect(session('errors')->first('youth_profile_id'))
+        ->toContain("already received a cash incentive from \"{$paidProgram->title}\"");
+
+    // Add-and-release from the Validate window: refused, nothing saved
+    $this->actingAs($staff, 'web')
+        ->post("/staff/cash-incentives/{$program->id}/youth/{$youth->id}/release", [])
+        ->assertSessionHasErrors('youth_profile_id');
+
+    $this->assertDatabaseMissing('cash_incentive_beneficiaries', [
+        'program_id' => $program->id,
+        'youth_profile_id' => $youth->id,
+    ]);
+});
+
+test('a youth listed in two programs can only be paid by one of them', function () {
+    $staff = makeStaffUser();
+    $youth = makeYouthProfile();
+    $first = makeEventProgram();
+    $second = makeEventProgram();
+
+    // Listed in both programs before any payment
+    foreach ([$first, $second] as $p) {
+        $this->actingAs($staff, 'web')
+            ->post("/staff/cash-incentives/{$p->id}/beneficiaries/select", ['youth_profile_id' => $youth->id])
+            ->assertSessionHasNoErrors();
+    }
+    $inSecond = CashIncentiveBeneficiary::where('program_id', $second->id)->where('youth_profile_id', $youth->id)->first();
+
+    $this->actingAs($staff, 'web')
+        ->post("/staff/cash-incentives/{$first->id}/youth/{$youth->id}/release", [])
+        ->assertSessionHasNoErrors();
+
+    // Single release in the second program: refused
+    $this->actingAs($staff, 'web')
+        ->post("/staff/cash-incentives/{$second->id}/releases/{$inSecond->id}/record", [])
+        ->assertSessionHasErrors('release');
+
+    // Batch release in the second program: skipped
+    $this->actingAs($staff, 'web')
+        ->post("/staff/cash-incentives/{$second->id}/releases/batch", ['beneficiary_ids' => [$inSecond->id]]);
+
+    $this->assertDatabaseMissing('cash_incentive_releases', [
+        'program_id' => $second->id,
+        'beneficiary_id' => $inSecond->id,
+        'status' => 'released',
+    ]);
+
+    // Once the first payment is undone, the second program may pay them
+    $inFirst = CashIncentiveBeneficiary::where('program_id', $first->id)->where('youth_profile_id', $youth->id)->first();
+    $this->actingAs($staff, 'web')
+        ->post("/staff/cash-incentives/{$first->id}/releases/{$inFirst->id}/revert", ['reason' => 'Paid from the wrong program'])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($staff, 'web')
+        ->post("/staff/cash-incentives/{$second->id}/releases/{$inSecond->id}/record", [])
+        ->assertSessionHasNoErrors();
+});
+
+test('student list flags youth paid by another program and the eligible pool leaves them out', function () {
+    $staff = makeStaffUser();
+    $youth = makeYouthProfile();
+    $paidProgram = paidInProgram($staff, $youth);
+    $program = makeEventProgram();
+
+    $row = collect(
+        $this->actingAs($staff, 'web')
+            ->getJson("/staff/cash-incentives/{$program->id}/students?per_page=50&search={$youth->reference_code}")
+            ->assertOk()
+            ->json('data')
+    )->firstWhere('youth_profile_id', $youth->id);
+
+    expect($row)->not->toBeNull()
+        ->and($row['received_other_program']['program_id'])->toBe($paidProgram->id)
+        ->and($row['received_other_program']['program_title'])->toBe($paidProgram->title);
+
+    $poolIds = collect(
+        $this->actingAs($staff, 'web')
+            ->getJson("/staff/cash-incentives/{$program->id}/eligible-youth?per_page=100")
+            ->json('data')
+    )->pluck('id');
+
+    expect($poolIds)->not->toContain($youth->id);
+});

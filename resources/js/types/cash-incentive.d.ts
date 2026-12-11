@@ -127,6 +127,12 @@ export interface ProgramStudentRow {
   events_attended_count: number;
   events_joined_count: number;
   beneficiary: CashIncentiveBeneficiary | null;
+  /** Set when this youth was already paid by another program; they cannot receive again. */
+  received_other_program: {
+    program_id: number;
+    program_title: string | null;
+    released_at: string | null;
+  } | null;
 }
 
 export interface ProgramStudentsResponse {

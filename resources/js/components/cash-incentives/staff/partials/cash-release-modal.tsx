@@ -4,11 +4,22 @@ import { Button, Input, Modal, message } from 'antd';
 import { Banknote, CheckCircle2, User } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+/** Who the cash goes to: an existing beneficiary, or a youth not yet in the program. */
+export type ReleaseRecipient = Pick<CashIncentiveBeneficiary, 'full_name' | 'reference_code' | 'barangay'> & {
+  /** Beneficiary id when already in the program */
+  id?: number;
+  /** Youth id when not yet in the program: they are added and released in one step */
+  youth_profile_id?: number;
+};
+
 type Props = {
   open: boolean;
   onClose: () => void;
-  beneficiary: CashIncentiveBeneficiary | null;
+  beneficiary: ReleaseRecipient | null;
   program: CashIncentiveProgram;
+  /** True when the recipient is not in the program yet and will be added on release. */
+  addsToProgram?: boolean;
+  onReleased?: () => void;
 };
 
 export default function CashReleaseModal({
@@ -16,6 +27,8 @@ export default function CashReleaseModal({
   onClose,
   beneficiary,
   program,
+  addsToProgram = false,
+  onReleased,
 }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [ackRef, setAckRef] = useState('');
@@ -31,9 +44,13 @@ export default function CashReleaseModal({
   if (!beneficiary) return null;
 
   const handleSubmit = () => {
+    const url = addsToProgram
+      ? route('staff.cash-incentives.youth.release', [program.id, beneficiary.youth_profile_id as number])
+      : route('staff.cash-incentives.releases.record', [program.id, beneficiary.id as number]);
+
     setSubmitting(true);
     router.post(
-      route('staff.cash-incentives.releases.record', [program.id, beneficiary.id]),
+      url,
       {
         acknowledgment_reference: ackRef,
         remarks: remarks,
@@ -43,6 +60,7 @@ export default function CashReleaseModal({
         onSuccess: () => {
           setSubmitting(false);
           message.success(`Cash incentive released to ${beneficiary.full_name}!`);
+          onReleased?.();
           onClose();
         },
         onError: (errs) => {
@@ -139,6 +157,13 @@ export default function CashReleaseModal({
             />
           </div>
         </div>
+
+        {addsToProgram && (
+          <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+            This student is not in <b>{program.title}</b> yet. Confirming will add them to the program and record the
+            release in one step.
+          </p>
+        )}
 
         <p className="text-[11px] text-slate-400 italic">
           Clicking confirm will instantly record the payout, log your staff account, and deduct {formattedAmount} from the program balance.
