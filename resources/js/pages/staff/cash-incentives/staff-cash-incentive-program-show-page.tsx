@@ -42,6 +42,7 @@ import {
   Plus,
   MapPin,
   MoreVertical,
+  Printer,
   RotateCcw,
   Search,
   Trash2,
@@ -528,6 +529,15 @@ export default function StaffCashIncentiveProgramShowPage({
               className="font-medium"
             >
               Export CSV
+            </Button>
+
+            <Button
+              type="primary"
+              icon={<Printer size={15} />}
+              href={route('staff.reports.cash-incentive-recipients', { program_id: program.id })}
+              className="!bg-emerald-700 hover:!bg-emerald-800 font-semibold"
+            >
+              Print
             </Button>
           </div>
         </div>

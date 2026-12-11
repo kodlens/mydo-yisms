@@ -23,6 +23,7 @@ import {
   Eye,
   MoreVertical,
   Plus,
+  Printer,
   Search,
   Trash2,
   TrendingUp,
@@ -234,6 +235,15 @@ export default function AdminCashIncentivesIndexPage({
                 label: (
                   <a href={route('admin.cash-incentives.reports.export-csv', record.id)} download>
                     Export Distribution CSV
+                  </a>
+                ),
+              },
+              {
+                key: 'print',
+                icon: <Printer size={15} />,
+                label: (
+                  <a href={route('admin.reports.cash-incentive-recipients', { program_id: record.id })}>
+                    Print Recipients Report
                   </a>
                 ),
               },

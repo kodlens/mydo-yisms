@@ -25,6 +25,7 @@ import {
   Filter,
   MoreVertical,
   Plus,
+  Printer,
   Search,
   Trash2,
   TrendingUp,
@@ -237,6 +238,15 @@ export default function StaffCashIncentivesIndexPage({
                 label: (
                   <a href={route('staff.cash-incentives.reports.export-csv', record.id)} download>
                     Export Distribution CSV
+                  </a>
+                ),
+              },
+              {
+                key: 'print',
+                icon: <Printer size={15} />,
+                label: (
+                  <a href={route('staff.reports.cash-incentive-recipients', { program_id: record.id })}>
+                    Print Recipients Report
                   </a>
                 ),
               },
