@@ -101,7 +101,7 @@ export default function AttendanceConfirmationCard({ data, error, onClear }: Pro
                     {formatTime(data.attended_at)}
                   </span>
                   <span className="rounded-md bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700 shadow-2xs border border-slate-200">
-                    Via {data.method === 'qr' ? 'QR Code' : 'Manual Entry'}
+                    Via {data.method === 'qr' ? 'QR Code' : data.method === 'self_qr' ? 'Self Check-in' : 'Manual Entry'}
                   </span>
                 </div>
               </div>

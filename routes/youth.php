@@ -37,6 +37,10 @@ Route::middleware(['auth:youth', 'role:youth'])->group(function () {
         ->whereNumber('activity')
         ->name('youth.youth-services.events-activities.join');
 
+    Route::post('/youth/services/events-activities/self-check-in', [YouthEventActivitiyController::class, 'selfCheckIn'])
+        ->middleware('throttle:20,1')
+        ->name('youth.youth-services.events-activities.self-check-in');
+
     Route::post('/youth/services/events-activities/{activity}/cancel', [YouthEventActivitiyController::class, 'cancel'])
         ->whereNumber('activity')
         ->name('youth.youth-services.events-activities.cancel');

@@ -15,12 +15,29 @@ class ActivityAttendance extends Model
         'method',
         'attended_at',
         'remarks',
+        'latitude',
+        'longitude',
+        'location_accuracy',
     ];
+
+    /** Staff scanned the youth's event pass. */
+    public const METHOD_QR = 'qr';
+
+    /** Staff typed the reference code or used the youth directory. */
+    public const METHOD_MANUAL = 'manual';
+
+    /** Youth scanned the event QR shown by staff from their own device. */
+    public const METHOD_SELF_QR = 'self_qr';
+
+    public const METHODS = [self::METHOD_QR, self::METHOD_MANUAL, self::METHOD_SELF_QR];
 
     protected function casts(): array
     {
         return [
             'attended_at' => 'datetime',
+            'latitude' => 'float',
+            'longitude' => 'float',
+            'location_accuracy' => 'float',
         ];
     }
 

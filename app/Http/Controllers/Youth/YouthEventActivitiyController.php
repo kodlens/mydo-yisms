@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Youth;
 use App\Http\Controllers\Controller;
 use App\Models\Activity;
 use App\Models\YouthProfile;
+use App\Services\ActivityAttendanceService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -80,6 +82,42 @@ class YouthEventActivitiyController extends Controller
                 'barangay' => $user->brgyCode,
             ] : null,
         ]);
+    }
+
+    /**
+     * Youth scans the rotating event QR shown by MYDO staff to record their own
+     * attendance. The device location is required and stored with the record.
+     */
+    public function selfCheckIn(Request $request, ActivityAttendanceService $attendanceService): JsonResponse
+    {
+        $validated = $request->validate([
+            'token' => ['required', 'string', 'max:255'],
+            'latitude' => ['required', 'numeric', 'between:-90,90'],
+            'longitude' => ['required', 'numeric', 'between:-180,180'],
+            'accuracy' => ['nullable', 'numeric', 'min:0', 'max:100000'],
+        ], [
+            'latitude.required' => 'Your location is required to check in. Please allow location access and try again.',
+            'longitude.required' => 'Your location is required to check in. Please allow location access and try again.',
+        ]);
+
+        $attendance = $attendanceService->selfCheckIn(
+            $request->user('youth'),
+            $validated['token'],
+            (float) $validated['latitude'],
+            (float) $validated['longitude'],
+            isset($validated['accuracy']) ? (float) $validated['accuracy'] : null,
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => "You're checked in to \"{$attendance->activity->title}\".",
+            'data' => [
+                'activity_id' => $attendance->activity_id,
+                'activity_title' => $attendance->activity->title,
+                'venue_name' => $attendance->activity->venue_name,
+                'attended_at' => optional($attendance->attended_at)->toIso8601String(),
+            ],
+        ], 201);
     }
 
     public function join(Request $request, int $activity): RedirectResponse

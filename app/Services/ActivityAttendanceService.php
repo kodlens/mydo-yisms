@@ -155,6 +155,134 @@ class ActivityAttendanceService
     }
 
     /**
+     * Youth checks themselves in by scanning the rotating event QR displayed by
+     * staff. The device location at the time of the scan is stored with the record.
+     *
+     * @throws ValidationException
+     */
+    public function selfCheckIn(
+        YouthProfile $youth,
+        string $qrPayload,
+        float $latitude,
+        float $longitude,
+        ?float $accuracy = null
+    ): ActivityAttendance {
+        $activityId = app(ActivityCheckinTokenService::class)->verify($qrPayload);
+
+        if ($activityId === null) {
+            throw ValidationException::withMessages([
+                'token' => 'This attendance QR code is invalid or has expired. Please scan the QR code currently displayed by MYDO staff.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($youth, $activityId, $latitude, $longitude, $accuracy) {
+            $activity = Activity::whereKey($activityId)->lockForUpdate()->first();
+
+            if (! $activity || in_array($activity->status, ['cancelled', 'draft'], true)) {
+                throw ValidationException::withMessages([
+                    'token' => 'This event is not open for attendance check-in.',
+                ]);
+            }
+
+            if ($activity->hasEnded()) {
+                throw ValidationException::withMessages([
+                    'token' => "Check-in for \"{$activity->title}\" is closed: the event has already ended.",
+                ]);
+            }
+
+            if (! $youth->is_active) {
+                throw ValidationException::withMessages([
+                    'token' => 'Your profile is currently deactivated. Please approach MYDO staff.',
+                ]);
+            }
+
+            $registration = ActivityRegistration::where('activity_id', $activity->id)
+                ->where('youth_profile_id', $youth->id)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $registration || $registration->status !== 'approved') {
+                $reason = match ($registration?->status) {
+                    'pending' => 'your sign-up is still waiting for approval',
+                    'rejected' => 'your sign-up was not accepted',
+                    'cancelled' => 'your sign-up was cancelled',
+                    default => 'you are not signed up for this event',
+                };
+
+                throw ValidationException::withMessages([
+                    'token' => "Unable to check you in to \"{$activity->title}\": {$reason}. Please approach MYDO staff.",
+                ]);
+            }
+
+            $this->assertWithinVenue($activity, $latitude, $longitude, $accuracy);
+
+            $existing = ActivityAttendance::where('activity_id', $activity->id)
+                ->where('youth_profile_id', $youth->id)
+                ->lockForUpdate()
+                ->first();
+
+            if ($existing) {
+                $attendedTime = optional($existing->attended_at)->timezone('Asia/Manila')->format('h:i A') ?? 'earlier';
+
+                throw ValidationException::withMessages([
+                    'duplicate' => "Your attendance for \"{$activity->title}\" was already recorded at {$attendedTime}.",
+                ]);
+            }
+
+            $attendance = ActivityAttendance::create([
+                'activity_id' => $activity->id,
+                'youth_profile_id' => $youth->id,
+                'activity_registration_id' => $registration->id,
+                'recorded_by' => null,
+                'method' => ActivityAttendance::METHOD_SELF_QR,
+                'attended_at' => now('UTC'),
+                'remarks' => null,
+                'latitude' => $latitude,
+                'longitude' => $longitude,
+                'location_accuracy' => $accuracy,
+            ]);
+
+            return $attendance->load(['activity', 'youthProfile']);
+        });
+    }
+
+    /**
+     * Most GPS uncertainty we give the youth the benefit of. Phones indoors often
+     * report ±30–80 m; capping keeps a very rough fix (±2 km) from passing.
+     */
+    private const MAX_ACCURACY_ALLOWANCE_METERS = 100;
+
+    /**
+     * When the event has a venue pin, the youth's reported position must be within
+     * the check-in radius, allowing for the phone's reported GPS accuracy.
+     *
+     * @throws ValidationException
+     */
+    private function assertWithinVenue(Activity $activity, float $latitude, float $longitude, ?float $accuracy): void
+    {
+        $distance = $activity->distanceFromVenue($latitude, $longitude);
+
+        if ($distance === null) {
+            return; // No pin: location is recorded but not enforced.
+        }
+
+        $radius = $activity->checkin_radius_meters ?: Activity::DEFAULT_CHECKIN_RADIUS;
+        $allowance = min(max($accuracy ?? 0, 0), self::MAX_ACCURACY_ALLOWANCE_METERS);
+
+        if ($distance - $allowance > $radius) {
+            $away = $distance >= 1000
+                ? number_format($distance / 1000, 1).' km'
+                : round($distance).' m';
+
+            throw ValidationException::withMessages([
+                'location' => "You appear to be about {$away} from the venue of \"{$activity->title}\". "
+                    ."Check-in is only allowed within {$radius} m of the venue. "
+                    .'If you are at the venue, turn on GPS / high-accuracy location and try again, or approach MYDO staff.',
+            ]);
+        }
+    }
+
+    /**
      * Get attendance summary statistics for an activity.
      */
     public function getSummary(Activity $activity): array
@@ -167,6 +295,7 @@ class ActivityAttendanceService
 
         $qrCount = $activity->attendances()->where('method', 'qr')->count();
         $manualCount = $activity->attendances()->where('method', 'manual')->count();
+        $selfQrCount = $activity->attendances()->where('method', ActivityAttendance::METHOD_SELF_QR)->count();
 
         $attendanceRate = $approvedCount > 0
             ? round(($attendedCount / $approvedCount) * 100, 1)
@@ -178,6 +307,7 @@ class ActivityAttendanceService
             'unattended_count' => max(0, $approvedCount - $attendedCount),
             'qr_count' => $qrCount,
             'manual_count' => $manualCount,
+            'self_qr_count' => $selfQrCount,
             'attendance_rate' => $attendanceRate,
             'capacity' => $activity->capacity,
         ];
@@ -192,7 +322,7 @@ class ActivityAttendanceService
             ->with(['youthProfile', 'recordedBy'])
             ->orderByDesc('attended_at');
 
-        if ($method && in_array($method, ['qr', 'manual'], true)) {
+        if ($method && in_array($method, ActivityAttendance::METHODS, true)) {
             $query->where('method', $method);
         }
 

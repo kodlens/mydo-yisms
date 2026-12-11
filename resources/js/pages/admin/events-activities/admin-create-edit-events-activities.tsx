@@ -1,3 +1,4 @@
+import VenuePinPicker, { VenuePin } from '@/components/events-activities/venue-pin-picker';
 import AdminAuthLayout from '@/layouts/admin-auth-layout';
 import { SharedData } from '@/types';
 import { Activity, ActivityPayload, ActivityStatus } from '@/types/activity';
@@ -24,6 +25,8 @@ type ActivityFormValues = Omit<
   | 'description'
   | 'venue_name'
   | 'venue_address'
+  | 'venue_latitude'
+  | 'venue_longitude'
   | 'eligibility_notes'
   | 'requirements'
   | 'starts_at'
@@ -37,6 +40,8 @@ type ActivityFormValues = Omit<
   description: string;
   venue_name: string;
   venue_address: string;
+  // The map picker edits latitude + longitude together; split apart on submit.
+  venue_pin: VenuePin | null;
   eligibility_notes: string;
   requirements: string;
   starts_at: Dayjs | null;
@@ -53,6 +58,11 @@ const STATUS_OPTIONS: { label: string; value: ActivityStatus; hint: string }[] =
 ];
 
 const LIST_PATH = '/admin/events-activities';
+
+/** Mirror Activity::MIN/MAX/DEFAULT_CHECKIN_RADIUS on the server. */
+const MIN_CHECKIN_RADIUS = 50;
+const MAX_CHECKIN_RADIUS = 5000;
+const DEFAULT_CHECKIN_RADIUS = 200;
 
 const toApiDate = (value?: Dayjs | null) => (value ? value.format('YYYY-MM-DD HH:mm:ss') : null);
 const toDayjs = (value?: string | null) => (value ? dayjs(value) : null);
@@ -73,6 +83,9 @@ const AdminCreateEditEventsActivitiesPage = ({ activity, categories }: Props) =>
   const statusValue = Form.useWatch('status', form);
   const requiresRegistrationValue = Form.useWatch('requires_registration', form);
   const titleValue = Form.useWatch('title', form);
+  const checkinRadiusValue = Form.useWatch('checkin_radius_meters', form);
+  const venueNameValue = Form.useWatch('venue_name', form);
+  const venueAddressValue = Form.useWatch('venue_address', form);
 
   const statusHint = useMemo(
     () => STATUS_OPTIONS.find((option) => option.value === statusValue)?.hint ?? 'Choose how this activity should appear.',
@@ -97,6 +110,11 @@ const AdminCreateEditEventsActivitiesPage = ({ activity, categories }: Props) =>
       description: activity?.description ?? '',
       venue_name: activity?.venue_name ?? '',
       venue_address: activity?.venue_address ?? '',
+      venue_pin:
+        activity?.venue_latitude != null && activity?.venue_longitude != null
+          ? { lat: Number(activity.venue_latitude), lng: Number(activity.venue_longitude) }
+          : null,
+      checkin_radius_meters: activity?.checkin_radius_meters ?? DEFAULT_CHECKIN_RADIUS,
       starts_at: toDayjs(activity?.starts_at),
       ends_at: toDayjs(activity?.ends_at),
       registration_opens_at: toDayjs(activity?.registration_opens_at),
@@ -116,6 +134,8 @@ const AdminCreateEditEventsActivitiesPage = ({ activity, categories }: Props) =>
       description: '',
       venue_name: '',
       venue_address: '',
+      venue_pin: null,
+      checkin_radius_meters: DEFAULT_CHECKIN_RADIUS,
       starts_at: null,
       ends_at: null,
       registration_opens_at: null,
@@ -133,11 +153,15 @@ const AdminCreateEditEventsActivitiesPage = ({ activity, categories }: Props) =>
     setSaving(true);
 
     try {
+      const { venue_pin, ...rest } = values;
       const payload: ActivityPayload = {
-        ...values,
+        ...rest,
         title: values.title.trim(),
         summary: blankToNull(values.summary),
         venue_address: blankToNull(values.venue_address),
+        venue_latitude: venue_pin?.lat ?? null,
+        venue_longitude: venue_pin?.lng ?? null,
+        checkin_radius_meters: values.checkin_radius_meters ?? DEFAULT_CHECKIN_RADIUS,
         eligibility_notes: blankToNull(values.eligibility_notes),
         requirements: blankToNull(values.requirements),
         starts_at: toApiDate(values.starts_at) ?? '',
@@ -165,7 +189,9 @@ const AdminCreateEditEventsActivitiesPage = ({ activity, categories }: Props) =>
         const errors = (err.response.data?.errors ?? {}) as Record<string, string[]>;
 
         Object.entries(errors).forEach(([field, messages]) => {
-          form.setFields([{ name: field as keyof ActivityFormValues, errors: messages }]);
+          // Latitude/longitude errors belong to the single map picker field.
+          const name = (field === 'venue_latitude' || field === 'venue_longitude' ? 'venue_pin' : field) as keyof ActivityFormValues;
+          form.setFields([{ name, errors: messages }]);
         });
 
         notification.error({
@@ -292,6 +318,36 @@ const AdminCreateEditEventsActivitiesPage = ({ activity, categories }: Props) =>
             <Form.Item name="venue_address" label="Venue address">
               <Input placeholder="e.g. Poblacion, Dumingag" />
             </Form.Item>
+
+            <Row gutter={16}>
+              <Col xs={24} lg={18}>
+                <Form.Item
+                  name="venue_pin"
+                  label="Venue location (map pin)"
+                  extra="Optional, but recommended. Used to check that youth are at the venue when they scan the attendance QR."
+                >
+                  <VenuePinPicker radiusMeters={checkinRadiusValue} suggestedQuery={venueAddressValue || venueNameValue} />
+                </Form.Item>
+              </Col>
+              <Col xs={24} lg={6}>
+                <Form.Item
+                  name="checkin_radius_meters"
+                  label="Check-in radius"
+                  extra="How far from the pin youth may be when they self check-in."
+                  rules={[
+                    { required: true, message: 'Enter a radius.' },
+                    {
+                      type: 'integer',
+                      min: MIN_CHECKIN_RADIUS,
+                      max: MAX_CHECKIN_RADIUS,
+                      message: `Use ${MIN_CHECKIN_RADIUS}–${MAX_CHECKIN_RADIUS} meters.`,
+                    },
+                  ]}
+                >
+                  <InputNumber min={MIN_CHECKIN_RADIUS} max={MAX_CHECKIN_RADIUS} step={50} addonAfter="m" className="w-full" />
+                </Form.Item>
+              </Col>
+            </Row>
 
             <Form.Item name="summary" label="Summary" rules={[{ max: 2000, message: 'Keep the summary under 2000 characters.' }]}>
               <Input.TextArea rows={2} placeholder="One or two lines shown in listings." />

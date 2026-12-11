@@ -8,6 +8,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Activity extends Model
 {
+    /** Allowed range and default for the self check-in radius around the venue pin. */
+    public const MIN_CHECKIN_RADIUS = 50;
+
+    public const MAX_CHECKIN_RADIUS = 5000;
+
+    public const DEFAULT_CHECKIN_RADIUS = 200;
+
     protected $fillable = [
         'activity_category_id',
         'created_by',
@@ -18,6 +25,9 @@ class Activity extends Model
         'cover_image_path',
         'venue_name',
         'venue_address',
+        'venue_latitude',
+        'venue_longitude',
+        'checkin_radius_meters',
         'starts_at',
         'ends_at',
         'registration_opens_at',
@@ -43,7 +53,34 @@ class Activity extends Model
             'capacity' => 'integer',
             'requires_registration' => 'boolean',
             'is_featured' => 'boolean',
+            'venue_latitude' => 'float',
+            'venue_longitude' => 'float',
+            'checkin_radius_meters' => 'integer',
         ];
+    }
+
+    public function hasVenuePin(): bool
+    {
+        return $this->venue_latitude !== null && $this->venue_longitude !== null;
+    }
+
+    /**
+     * Straight-line distance in meters from the venue pin (haversine), or null
+     * when the event has no pin.
+     */
+    public function distanceFromVenue(float $latitude, float $longitude): ?float
+    {
+        if (! $this->hasVenuePin()) {
+            return null;
+        }
+
+        $earthRadius = 6371000;
+        $dLat = deg2rad($latitude - $this->venue_latitude);
+        $dLng = deg2rad($longitude - $this->venue_longitude);
+        $a = sin($dLat / 2) ** 2
+            + cos(deg2rad($this->venue_latitude)) * cos(deg2rad($latitude)) * sin($dLng / 2) ** 2;
+
+        return $earthRadius * 2 * atan2(sqrt($a), sqrt(1 - $a));
     }
 
     /**

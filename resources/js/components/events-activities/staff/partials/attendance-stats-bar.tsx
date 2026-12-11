@@ -6,6 +6,7 @@ export type AttendanceSummary = {
   unattended_count: number;
   qr_count: number;
   manual_count: number;
+  self_qr_count?: number;
   attendance_rate: number;
   capacity: number | null;
 };
@@ -76,7 +77,7 @@ export default function AttendanceStatsBar({ summary }: Props) {
             <QrCode className="h-4 w-4" />
           </span>
         </div>
-        <div className="mt-2 flex items-center justify-between text-sm">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
           <div className="flex items-center gap-1.5 text-slate-700">
             <span className="h-2 w-2 rounded-full bg-sky-500"></span>
             <span>QR Scan:</span>
@@ -87,9 +88,14 @@ export default function AttendanceStatsBar({ summary }: Props) {
             <span>Manual:</span>
             <strong className="text-slate-900">{summary.manual_count}</strong>
           </div>
+          <div className="flex items-center gap-1.5 text-slate-700">
+            <span className="h-2 w-2 rounded-full bg-purple-500"></span>
+            <span>Self:</span>
+            <strong className="text-slate-900">{summary.self_qr_count ?? 0}</strong>
+          </div>
         </div>
         <p className="mt-3 text-xs text-slate-500">
-          Fast verification via camera scanner & ID entry
+          Staff scanner, ID entry &amp; youth self check-in
         </p>
       </div>
 

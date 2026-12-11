@@ -11,11 +11,20 @@ export type AttendeeRecord = {
   email?: string;
   mobile_number?: string;
   barangay?: string;
-  method: 'qr' | 'manual';
+  method: 'qr' | 'manual' | 'self_qr';
   attended_at: string;
   remarks?: string;
   recorded_by_name: string;
+  /** Captured only for youth self check-ins */
+  latitude?: number | null;
+  longitude?: number | null;
+  location_accuracy?: number | null;
+  /** Meters from the event's venue pin; null when either location is unknown */
+  distance_from_venue?: number | null;
 };
+
+const formatDistance = (meters: number) =>
+  meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${Math.round(meters)} m`;
 
 type Props = {
   attendees: AttendeeRecord[];
@@ -137,11 +146,12 @@ export default function AttendanceHistoryTable({
             defaultValue=""
             size="middle"
             onChange={onMethodChange}
-            className="w-32"
+            className="w-36"
             options={[
               { value: '', label: 'All Methods' },
               { value: 'qr', label: 'QR Scan' },
               { value: 'manual', label: 'Manual' },
+              { value: 'self_qr', label: 'Self Check-in' },
             ]}
           />
 
@@ -201,10 +211,43 @@ export default function AttendanceHistoryTable({
                 <Tag color="cyan" className="font-semibold uppercase text-[10px]">
                   QR Scan
                 </Tag>
+              ) : method === 'self_qr' ? (
+                <Tag color="purple" className="font-semibold uppercase text-[10px]">
+                  Self Check-in
+                </Tag>
               ) : (
                 <Tag color="orange" className="font-semibold uppercase text-[10px]">
                   Manual Entry
                 </Tag>
+              )
+            }
+          />
+
+          <Table.Column
+            title="Location"
+            key="location"
+            render={(_, record: AttendeeRecord) =>
+              record.latitude != null && record.longitude != null ? (
+                <div className="space-y-0.5">
+                <a
+                  href={`https://www.google.com/maps?q=${record.latitude},${record.longitude}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
+                  title={`${record.latitude}, ${record.longitude}`}
+                >
+                  <MapPin className="h-3.5 w-3.5" />
+                  View map
+                  {record.location_accuracy != null && (
+                    <span className="text-slate-400">(±{Math.round(record.location_accuracy)}m)</span>
+                  )}
+                </a>
+                {record.distance_from_venue != null && (
+                  <p className="text-[11px] text-slate-500">{formatDistance(record.distance_from_venue)} from venue</p>
+                )}
+                </div>
+              ) : (
+                <span className="text-xs text-slate-400">—</span>
               )
             }
           />

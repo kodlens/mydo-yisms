@@ -22,6 +22,7 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
     Route::get('/events-activities/{id}/sk-evidences', [\App\Http\Controllers\Admin\AdminEventActivityController::class, 'skEvidences'])->name('events-activities.sk-evidences');
 
     Route::get('/events-activities/{id}/attendance', [\App\Http\Controllers\Admin\AdminActivityAttendanceController::class, 'index'])->name('events-activities.attendance.index');
+    Route::get('/events-activities/{id}/attendance/self-checkin-token', [\App\Http\Controllers\Admin\AdminActivityAttendanceController::class, 'selfCheckinToken'])->name('events-activities.attendance.self-checkin-token');
     Route::get('/events-activities/{id}/attendance/data', [\App\Http\Controllers\Admin\AdminActivityAttendanceController::class, 'data'])->name('events-activities.attendance.data');
     Route::post('/events-activities/{id}/attendance', [\App\Http\Controllers\Admin\AdminActivityAttendanceController::class, 'record'])->name('events-activities.attendance.record');
     Route::delete('/events-activities/{id}/attendance/{attendanceId}', [\App\Http\Controllers\Admin\AdminActivityAttendanceController::class, 'destroy'])->name('events-activities.attendance.destroy');

@@ -15,6 +15,10 @@ export type Activity = {
     cover_image_path: string | null;
     venue_name: string;
     venue_address: string | null;
+    /** Venue map pin. When set, youth self check-ins must be within checkin_radius_meters. */
+    venue_latitude: number | null;
+    venue_longitude: number | null;
+    checkin_radius_meters: number;
     /** Stored in UTC; converted to the viewer's timezone for display. */
     starts_at: string;
     ends_at: string;
@@ -52,6 +56,9 @@ export type ActivityPayload = {
     cover_image_path: string | null;
     venue_name: string;
     venue_address: string | null;
+    venue_latitude: number | null;
+    venue_longitude: number | null;
+    checkin_radius_meters: number;
     starts_at: string;
     ends_at: string;
     registration_opens_at: string | null;

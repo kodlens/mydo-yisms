@@ -67,6 +67,7 @@ Route::middleware(['auth', 'role:staff'])->prefix('staff')->name('staff.')->grou
     Route::get('/events-activities/{id}/attendance', [StaffActivityAttendanceController::class, 'index'])->name('events-activities.attendance.index');
     Route::get('/events-activities/{id}/attendance/print', [StaffActivityAttendanceController::class, 'printReport'])->name('events-activities.attendance.print');
     Route::get('/events-activities/{id}/attendance/data', [StaffActivityAttendanceController::class, 'data'])->name('events-activities.attendance.data');
+    Route::get('/events-activities/{id}/attendance/self-checkin-token', [StaffActivityAttendanceController::class, 'selfCheckinToken'])->name('events-activities.attendance.self-checkin-token');
     Route::get('/events-activities/{id}/attendance/youth-directory', [StaffActivityAttendanceController::class, 'youthDirectory'])->name('events-activities.attendance.youth-directory');
     Route::post('/events-activities/{id}/attendance/youth/{youthId}/add', [StaffActivityAttendanceController::class, 'manualAddYouth'])->name('events-activities.attendance.youth-add');
     Route::delete('/events-activities/{id}/attendance/youth/{youthId}/remove', [StaffActivityAttendanceController::class, 'manualRemoveYouth'])->name('events-activities.attendance.youth-remove');

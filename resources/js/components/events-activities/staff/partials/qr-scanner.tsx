@@ -1,4 +1,5 @@
 import { Alert, Button, Select, Space } from 'antd';
+import jsQR from 'jsqr';
 import { Camera, CameraOff, RefreshCw, SwitchCamera, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
@@ -12,6 +13,15 @@ export default function QrScanner({ onScan, disabled = false }: Props) {
   const streamRef = useRef<MediaStream | null>(null);
   const scanningRef = useRef<boolean>(false);
   const detectorRef = useRef<any>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const lastJsQrAtRef = useRef<number>(0);
+  // The scan loop runs in a long-lived requestAnimationFrame closure, so it
+  // reads the latest props and cooldown state through refs.
+  const onScanRef = useRef(onScan);
+  const disabledRef = useRef(disabled);
+  const lastScannedRef = useRef<string | null>(null);
+  onScanRef.current = onScan;
+  disabledRef.current = disabled;
 
   const [hasCamera, setHasCamera] = useState<boolean>(true);
   const [cameraActive, setCameraActive] = useState<boolean>(false);
@@ -19,7 +29,6 @@ export default function QrScanner({ onScan, disabled = false }: Props) {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
   const [audioFeedback, setAudioFeedback] = useState<boolean>(true);
-  const [lastScanned, setLastScanned] = useState<string | null>(null);
 
   // Play a quick pleasant check-in beep on successful detection
   const playBeep = () => {
@@ -116,7 +125,29 @@ export default function QrScanner({ onScan, disabled = false }: Props) {
     setCameraActive(false);
   };
 
-  // QR Scanning Loop using native BarcodeDetector API
+  // Fallback decoder for browsers without BarcodeDetector (iOS Safari, Firefox).
+  // Throttled because decoding a full frame in JS is far heavier than the native API.
+  const decodeWithJsQr = (video: HTMLVideoElement): string | undefined => {
+    const now = performance.now();
+    if (now - lastJsQrAtRef.current < 200) return undefined;
+    lastJsQrAtRef.current = now;
+
+    const width = video.videoWidth;
+    const height = video.videoHeight;
+    if (!width || !height) return undefined;
+
+    const canvas = (canvasRef.current ??= document.createElement('canvas'));
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return undefined;
+
+    ctx.drawImage(video, 0, 0, width, height);
+    const image = ctx.getImageData(0, 0, width, height);
+    return jsQR(image.data, width, height, { inversionAttempts: 'dontInvert' })?.data || undefined;
+  };
+
+  // QR Scanning Loop: native BarcodeDetector API, with jsQR as fallback
   const startScanningLoop = async () => {
     if (scanningRef.current) return;
     scanningRef.current = true;
@@ -138,21 +169,21 @@ export default function QrScanner({ onScan, disabled = false }: Props) {
         return;
       }
 
-      if (detectorRef.current && !disabled) {
+      if (!disabledRef.current) {
         try {
-          const barcodes = await detectorRef.current.detect(videoRef.current);
-          if (barcodes && barcodes.length > 0) {
-            const rawVal = barcodes[0].rawValue;
-            if (rawVal && rawVal !== lastScanned) {
-              setLastScanned(rawVal);
-              playBeep();
-              onScan(rawVal.trim());
+          const rawVal: string | undefined = detectorRef.current
+            ? (await detectorRef.current.detect(videoRef.current))?.[0]?.rawValue
+            : decodeWithJsQr(videoRef.current);
 
-              // Cooldown period before scanning the same code again
-              setTimeout(() => {
-                setLastScanned(null);
-              }, 2500);
-            }
+          if (rawVal && rawVal !== lastScannedRef.current) {
+            lastScannedRef.current = rawVal;
+            playBeep();
+            onScanRef.current(rawVal.trim());
+
+            // Cooldown period before scanning the same code again
+            setTimeout(() => {
+              lastScannedRef.current = null;
+            }, 2500);
           }
         } catch {
           // Frame detection dropped

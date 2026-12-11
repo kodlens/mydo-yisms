@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\CorrectActivityAttendanceRequest;
 use App\Http\Requests\RecordActivityAttendanceRequest;
 use App\Models\Activity;
+use App\Models\ActivityAttendance;
 use App\Services\ActivityAttendanceService;
+use App\Services\ActivityCheckinTokenService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -39,6 +41,8 @@ class AdminActivityAttendanceController extends Controller
                 'capacity' => $activity->capacity,
                 'category_name' => $activity->category?->name,
                 'has_ended' => $activity->hasEnded(),
+                'has_venue_pin' => $activity->hasVenuePin(),
+                'checkin_radius_meters' => $activity->checkin_radius_meters,
             ],
             'initialSummary' => $summary,
         ]);
@@ -58,7 +62,7 @@ class AdminActivityAttendanceController extends Controller
         $summary = $this->attendanceService->getSummary($activity);
         $attendances = $this->attendanceService->getAttendanceList($activity, $search, $method, $perPage);
 
-        $items = collect($attendances->items())->map(function ($record) {
+        $items = collect($attendances->items())->map(function ($record) use ($activity) {
             $youth = $record->youthProfile;
 
             return [
@@ -73,7 +77,15 @@ class AdminActivityAttendanceController extends Controller
                 'method' => $record->method,
                 'attended_at' => optional($record->attended_at)->toIso8601String(),
                 'remarks' => $record->remarks,
-                'recorded_by_name' => trim("{$record->recordedBy?->fname} {$record->recordedBy?->lname}") ?: ($record->recordedBy?->username ?? 'Administrator'),
+                'recorded_by_name' => $record->method === ActivityAttendance::METHOD_SELF_QR
+                    ? 'Self check-in'
+                    : (trim("{$record->recordedBy?->fname} {$record->recordedBy?->lname}") ?: ($record->recordedBy?->username ?? 'Administrator')),
+                'latitude' => $record->latitude,
+                'longitude' => $record->longitude,
+                'location_accuracy' => $record->location_accuracy,
+                'distance_from_venue' => $record->latitude !== null && $record->longitude !== null
+                    ? $activity->distanceFromVenue($record->latitude, $record->longitude)
+                    : null,
             ];
         });
 
@@ -88,6 +100,23 @@ class AdminActivityAttendanceController extends Controller
                 'per_page' => $attendances->perPage(),
             ],
         ]);
+    }
+
+    /**
+     * Current rotating event QR payload that youth scan to check themselves in.
+     */
+    public function selfCheckinToken(int $id, ActivityCheckinTokenService $tokens): JsonResponse
+    {
+        $activity = Activity::findOrFail($id);
+
+        if (in_array($activity->status, ['cancelled', 'draft'], true) || $activity->hasEnded()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Self check-in is not available for this activity.',
+            ], 422);
+        }
+
+        return response()->json(['success' => true, ...$tokens->issue($activity)]);
     }
 
     /**

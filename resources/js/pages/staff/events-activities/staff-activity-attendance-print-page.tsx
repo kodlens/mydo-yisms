@@ -249,81 +249,22 @@ export default function StaffActivityAttendancePrintPage({
               {reportMeta.title}
             </h1>
             <p className="mt-0.5 text-xs text-slate-600">{reportMeta.subtitle}</p>
-            <p className="mt-1 font-mono text-[11px] text-slate-500">
-              EVENT ID #{activity.id} • GENERATED ON {generatedAt.toUpperCase()}
-            </p>
-          </div>
-        </header>
 
-        {/* Event Details & Summary Counts */}
-        <section className="mb-6 rounded-xl border border-slate-300 bg-slate-50/70 p-4 print:bg-white">
-          <div className="grid gap-3 border-b border-slate-200 pb-3 text-xs sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <span className="block text-[10px] font-bold tracking-wider text-slate-500 uppercase">
-                Event / Activity Title
-              </span>
-              <span className="text-sm font-bold text-slate-950">{activity.title}</span>
-              {activity.category_name && (
-                <span className="ml-2 rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700">
-                  {activity.category_name}
-                </span>
-              )}
-            </div>
-            <div>
-              <span className="block text-[10px] font-bold tracking-wider text-slate-500 uppercase">
-                Venue
-              </span>
-              <span className="inline-flex items-center gap-1 font-semibold text-slate-800">
+            {/* Event name, venue & schedule */}
+            <p className="mt-3 text-base font-bold text-slate-950">{activity.title}</p>
+            <div className="mt-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs font-medium text-slate-700">
+              <span className="inline-flex items-center gap-1">
                 <MapPin size={12} className="text-slate-500" />
                 {activity.venue_name}
               </span>
-            </div>
-            <div className="sm:col-span-3">
-              <span className="block text-[10px] font-bold tracking-wider text-slate-500 uppercase">
-                Schedule
-              </span>
-              <span className="inline-flex items-center gap-1 font-semibold text-slate-800">
+              <span className="inline-flex items-center gap-1">
                 <CalendarDays size={12} className="text-slate-500" />
                 {formatSchedule(activity.starts_at, activity.ends_at)}
               </span>
             </div>
+            <p className="mt-1 text-[11px] text-slate-500">Generated on {generatedAt}</p>
           </div>
-
-          <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
-            <div>
-              <span className="block text-[10px] font-bold tracking-wider text-slate-500 uppercase">
-                Confirmed Registrants
-              </span>
-              <span className="font-mono text-base font-black text-slate-900">
-                {summary.total_registered}
-              </span>
-            </div>
-            <div>
-              <span className="block text-[10px] font-bold tracking-wider text-slate-500 uppercase">
-                Attended (Present)
-              </span>
-              <span className="font-mono text-base font-black text-emerald-800">
-                {summary.attended_count}
-              </span>
-            </div>
-            <div>
-              <span className="block text-[10px] font-bold tracking-wider text-slate-500 uppercase">
-                Did Not Attend (Absent)
-              </span>
-              <span className="font-mono text-base font-black text-rose-700">
-                {summary.unattended_count}
-              </span>
-            </div>
-            <div>
-              <span className="block text-[10px] font-bold tracking-wider text-slate-500 uppercase">
-                Attendance Turnout Rate
-              </span>
-              <span className="font-mono text-base font-black text-slate-900">
-                {summary.attendance_rate}%
-              </span>
-            </div>
-          </div>
-        </section>
+        </header>
 
         {/* Attendance Roster Table */}
         <section className="mb-8">
@@ -351,9 +292,9 @@ export default function StaffActivityAttendancePrintPage({
                   {filter !== 'unattended' && (
                     <th className="w-40 border border-slate-300 px-2.5 py-2">Check-In Time &amp; Mode</th>
                   )}
-                  <th className="w-28 border border-slate-300 px-2.5 py-2 text-center">
-                    {filter === 'unattended' ? 'Status / Remarks' : 'Attendance'}
-                  </th>
+                  {filter === 'all' && (
+                    <th className="w-28 border border-slate-300 px-2.5 py-2 text-center">Attendance</th>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -393,8 +334,8 @@ export default function StaffActivityAttendancePrintPage({
                             <div>
                               <div className="font-medium text-slate-900">{formatDateTime(row.attended_at)}</div>
                               <div className="text-[10px] text-slate-500 uppercase">
-                                {row.method === 'qr' ? 'QR Scan' : 'Manual'}
-                                {row.recorded_by_name ? ` • ${row.recorded_by_name}` : ''}
+                                {row.method === 'self_qr' ? 'Self Check-in' : row.method === 'qr' ? 'QR Scan' : 'Manual'}
+                                {row.method !== 'self_qr' && row.recorded_by_name ? ` • ${row.recorded_by_name}` : ''}
                               </div>
                             </div>
                           ) : (
@@ -402,23 +343,25 @@ export default function StaffActivityAttendancePrintPage({
                           )}
                         </td>
                       )}
-                      <td className="border border-slate-300 px-2.5 py-1.5 text-center text-[11px] font-bold">
-                        {row.has_attended ? (
-                          <span className="inline-block rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] text-emerald-900 uppercase">
-                            Attended
-                          </span>
-                        ) : (
-                          <span className="inline-block rounded border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] text-rose-900 uppercase">
-                            Did Not Attend
-                          </span>
-                        )}
-                      </td>
+                      {filter === 'all' && (
+                        <td className="border border-slate-300 px-2.5 py-1.5 text-center text-[11px] font-bold">
+                          {row.has_attended ? (
+                            <span className="inline-block rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] text-emerald-900 uppercase">
+                              Attended
+                            </span>
+                          ) : (
+                            <span className="inline-block rounded border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] text-rose-900 uppercase">
+                              Did Not Attend
+                            </span>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))
                 ) : (
                   <tr>
                     <td
-                      colSpan={filter !== 'unattended' ? 9 : 8}
+                      colSpan={filter === 'all' ? 9 : filter === 'attended' ? 8 : 7}
                       className="border border-slate-300 px-4 py-8 text-center text-xs italic text-slate-500"
                     >
                       {filter === 'attended'

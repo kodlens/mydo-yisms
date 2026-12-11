@@ -9,6 +9,7 @@ import AttendanceStatsBar, {
 } from '@/components/events-activities/staff/partials/attendance-stats-bar';
 import ManualCodeEntry from '@/components/events-activities/staff/partials/manual-code-entry';
 import QrScanner from '@/components/events-activities/staff/partials/qr-scanner';
+import SelfCheckinQrPanel from '@/components/events-activities/staff/partials/self-checkin-qr-panel';
 import YouthAttendanceBrowser from '@/components/events-activities/staff/partials/youth-attendance-browser';
 import StaffAuthLayout from '@/layouts/staff-auth-layout';
 import { SharedData } from '@/types';
@@ -26,6 +27,7 @@ import {
   Lock,
   MapPin,
   Printer,
+  QrCode,
   RefreshCw,
   UserPlus,
   Users,
@@ -45,6 +47,8 @@ type ActivityProps = {
   capacity?: number | null;
   category_name?: string;
   has_ended?: boolean;
+  has_venue_pin?: boolean;
+  checkin_radius_meters?: number | null;
 };
 
 type Props = {
@@ -56,7 +60,8 @@ const StaffActivityAttendancePage = ({ activity, initialSummary }: Props) => {
   const queryClient = useQueryClient();
   const hasEnded = Boolean(activity.has_ended);
 
-  const [inputMode, setInputMode] = useState<'qr' | 'manual'>('qr');
+  // qr/manual: staff records the youth's code. display: youth scan the event QR themselves.
+  const [inputMode, setInputMode] = useState<'qr' | 'manual' | 'display'>('qr');
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [confirmation, setConfirmation] = useState<ConfirmationData | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -299,20 +304,22 @@ const StaffActivityAttendancePage = ({ activity, initialSummary }: Props) => {
           {/* Left Column: Check-in Workstation */}
           <div className="space-y-4">
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <div className="mb-4 flex items-center justify-between">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
                     Check-in Terminal
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Scan youth QR event pass or enter reference code
+                    {inputMode === 'display'
+                      ? 'Youth scan this QR with their phone to check themselves in'
+                      : 'Scan youth QR event pass or enter reference code'}
                   </p>
                 </div>
 
                 <Segmented
                   disabled={hasEnded}
                   value={inputMode}
-                  onChange={(val) => setInputMode(val as 'qr' | 'manual')}
+                  onChange={(val) => setInputMode(val as 'qr' | 'manual' | 'display')}
                   options={[
                     {
                       label: (
@@ -331,6 +338,15 @@ const StaffActivityAttendancePage = ({ activity, initialSummary }: Props) => {
                         </div>
                       ),
                       value: 'manual',
+                    },
+                    {
+                      label: (
+                        <div className="flex items-center gap-1.5 px-1 py-0.5">
+                          <QrCode className="h-3.5 w-3.5" />
+                          <span>Show QR</span>
+                        </div>
+                      ),
+                      value: 'display',
                     },
                   ]}
                 />
@@ -357,6 +373,14 @@ const StaffActivityAttendancePage = ({ activity, initialSummary }: Props) => {
                     Check-in is closed. You can still review, print, or correct the recorded attendance.
                   </p>
                 </div>
+              ) : inputMode === 'display' ? (
+                <SelfCheckinQrPanel
+                  attendanceBaseUrl={`/staff/events-activities/${activity.id}/attendance`}
+                  activityTitle={activity.title}
+                  venueName={activity.venue_name}
+                  hasVenuePin={Boolean(activity.has_venue_pin)}
+                  checkinRadiusMeters={activity.checkin_radius_meters}
+                />
               ) : inputMode === 'qr' ? (
                 <QrScanner
                   disabled={submitting}

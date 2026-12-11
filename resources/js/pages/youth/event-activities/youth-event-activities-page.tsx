@@ -1,7 +1,8 @@
+import YouthCheckinScannerModal from '@/components/events-activities/youth/partials/youth-checkin-scanner-modal';
 import YouthEventPassModal, { YouthPassData } from '@/components/events-activities/youth/partials/youth-event-pass-modal';
 import YouthAuthLayout from '@/layouts/youth-auth-layout';
 import { SharedData } from '@/types';
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import { Modal } from 'antd';
 import {
     ArrowDown,
@@ -14,6 +15,7 @@ import {
     HeartHandshake,
     MapPin,
     QrCode,
+    ScanLine,
     Search,
     Sparkles,
     Sprout,
@@ -151,6 +153,7 @@ const YouthEventActivitiesPage = ({
     const [tab, setTab] = useState('explore');
     const [period, setPeriod] = useState('upcoming');
     const [passModalOpen, setPassModalOpen] = useState(false);
+    const [checkinScannerOpen, setCheckinScannerOpen] = useState(false);
     const now = Date.now();
     const upcomingCount = myActivities.filter(
         (activity) => activity.has_joined && activity.status === 'published' && new Date(activity.ends_at).getTime() > now,
@@ -256,6 +259,14 @@ const YouthEventActivitiesPage = ({
                         </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-3">
+                        <button
+                            type="button"
+                            onClick={() => setCheckinScannerOpen(true)}
+                            className="inline-flex items-center gap-2 rounded-xl border border-teal-700/40 bg-white px-4 py-3 text-sm font-semibold text-teal-800 shadow-2xs hover:bg-teal-50"
+                        >
+                            <ScanLine size={16} className="text-teal-700" />
+                            <span>Scan Attendance QR</span>
+                        </button>
                         {youthPass?.reference_code && (
                             <button
                                 type="button"
@@ -679,6 +690,11 @@ const YouthEventActivitiesPage = ({
                 onClose={() => setPassModalOpen(false)}
                 youth={youthPass}
                 activityTitle={selected?.title}
+            />
+            <YouthCheckinScannerModal
+                open={checkinScannerOpen}
+                onClose={() => setCheckinScannerOpen(false)}
+                onCheckedIn={() => router.reload({ only: ['activities', 'myActivities'] })}
             />
         </>
     );
