@@ -41,7 +41,16 @@ const sidebarBackground = 'linear-gradient(180deg, #052c20 0%, #073829 45%, #031
  * section, so a detail page like staff.applicants.show still highlights its
  * parent entry instead of falling back to nothing.
  */
-const destinations = [
+type Destination = {
+  key: string;
+  prefix: string;
+  label: string;
+  icon: typeof Gauge;
+  /** Pages listed under this entry in the sidebar; `key` is each page's route name. */
+  children?: { key: string; label: string }[];
+};
+
+const destinations: Destination[] = [
   { key: 'staff.dashboard.index', prefix: 'staff.dashboard.', label: 'Dashboard', icon: Gauge },
   { key: 'staff.scholarships.index', prefix: 'staff.scholarships.', label: 'Scholarships', icon: GraduationCap },
   { key: 'staff.scholarship-applicants.index', prefix: 'staff.scholarship-applicants.', label: 'Scholarship Applicants', icon: FileSearch },
@@ -49,7 +58,16 @@ const destinations = [
   { key: 'staff.events-activities.index', prefix: 'staff.events-activities.', label: 'Events & Activities', icon: CalendarRange },
   { key: 'staff.youth-profiles.index', prefix: 'staff.youth-profiles.', label: 'Youth Profiles', icon: UserRound },
   { key: 'staff.sk-officials.index', prefix: 'staff.sk-officials.', label: 'SK Officials', icon: ShieldCheck },
-  { key: 'staff.reports.index', prefix: 'staff.reports.', label: 'Reports', icon: BarChart3 },
+  {
+    key: 'staff.reports',
+    prefix: 'staff.reports.',
+    label: 'Reports',
+    icon: BarChart3,
+    children: [
+      { key: 'staff.reports.index', label: 'Reports Overview' },
+      { key: 'staff.reports.cash-incentive-recipients', label: 'Cash Incentive Recipients' },
+    ],
+  },
 ];
 
 export default function StaffAuthLayout({ user, children, header }: PropsWithChildren<{ user: User; header?: ReactNode }>) {
@@ -66,27 +84,48 @@ export default function StaffAuthLayout({ user, children, header }: PropsWithChi
   const fullName = [user?.fname, user?.lname].filter(Boolean).join(' ') || 'Staff';
   const logout = () => post(route('logout'));
 
-  const navigationItems: MenuProps['items'] = destinations.map(({ key, label, icon: Icon }) => {
-    const available = route().has(key);
+  // A page listed under a group (e.g. Reports) is highlighted itself; other pages highlight their entry.
+  const currentChild = currentItem?.children?.find((child) => currentRoute === child.key);
+  const selectedKey = currentChild?.key ?? (currentItem?.children ? currentItem.children[0].key : currentItem?.key);
+  const [openKeys, setOpenKeys] = useState<string[]>(currentItem?.children ? [currentItem.key] : []);
+
+  const linkLabel = (key: string, label: string, isCurrent: boolean) =>
+    route().has(key) ? (
+      <Link
+        href={route(key)}
+        aria-current={isCurrent ? 'page' : undefined}
+        onClick={() => setDrawerOpen(false)}
+        className="inline-flex w-full items-center font-medium !text-inherit hover:!text-inherit"
+      >
+        {label}
+      </Link>
+    ) : (
+      <Tooltip title="Not available yet">
+        <span>{label}</span>
+      </Tooltip>
+    );
+
+  const navigationItems: MenuProps['items'] = destinations.map(({ key, label, icon: Icon, children }) => {
+    const icon = <Icon size={18} className="shrink-0" />;
+
+    if (children) {
+      return {
+        key,
+        icon,
+        label: <span className="font-medium">{label}</span>,
+        children: children.map((child) => ({
+          key: child.key,
+          disabled: !route().has(child.key),
+          label: linkLabel(child.key, child.label, selectedKey === child.key),
+        })),
+      };
+    }
 
     return {
       key,
-      disabled: !available,
-      icon: <Icon size={18} className="shrink-0" />,
-      label: available ? (
-        <Link
-          href={route(key)}
-          aria-current={currentItem?.key === key ? 'page' : undefined}
-          onClick={() => setDrawerOpen(false)}
-          className="inline-flex w-full items-center font-medium !text-inherit hover:!text-inherit"
-        >
-          {label}
-        </Link>
-      ) : (
-        <Tooltip title="Not available yet">
-          <span>{label}</span>
-        </Tooltip>
-      ),
+      disabled: !route().has(key),
+      icon,
+      label: linkLabel(key, label, currentItem?.key === key),
     };
   });
 
@@ -97,6 +136,8 @@ export default function StaffAuthLayout({ user, children, header }: PropsWithChi
           components: {
             Menu: {
               itemBg: 'transparent',
+              subMenuItemBg: 'transparent',
+              popupBg: '#073829',
               itemColor: '#d1fae5',
               itemHoverColor: '#ffffff',
               itemHoverBg: 'rgba(255, 255, 255, 0.09)',
@@ -152,7 +193,8 @@ export default function StaffAuthLayout({ user, children, header }: PropsWithChi
             <Menu
               mode="inline"
               inlineCollapsed={compact}
-              selectedKeys={currentItem ? [currentItem.key] : []}
+              selectedKeys={selectedKey ? [selectedKey] : []}
+              {...(compact ? {} : { openKeys, onOpenChange: setOpenKeys })}
               items={navigationItems}
               className="staff-sidebar-menu"
               style={{ background: 'transparent', borderInlineEnd: 0 }}

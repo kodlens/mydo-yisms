@@ -761,3 +761,53 @@ test('student list flags youth paid by another program and the eligible pool lea
 
     expect($poolIds)->not->toContain($youth->id);
 });
+
+// --- Printable list of cash incentive recipients -----------------------------
+
+test('staff can print the list of youth who received a cash incentive, filtered by program and date', function () {
+    $staff = makeStaffUser();
+    $youth = makeYouthProfile(['fname' => 'Recipient', 'lname' => 'Zeta']);
+    $other = makeYouthProfile(['fname' => 'Recipient', 'lname' => 'Alpha']);
+
+    $program = paidInProgram($staff, $youth);
+    $otherProgram = paidInProgram($staff, $other);
+
+    // Released three days ago, so the date filter can leave it out
+    CashIncentiveRelease::where('program_id', $otherProgram->id)->update(['actual_release_date' => now()->subDays(3)]);
+
+    $this->actingAs($staff, 'web')
+        ->get('/staff/reports/cash-incentive-recipients?program_id=' . $program->id)
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('staff/reports/staff-cash-incentive-recipients-print-page')
+            ->has('records', 1)
+            ->where('records.0.full_name', 'Zeta, Recipient')
+            ->where('records.0.program_title', $program->title)
+            ->where('records.0.amount', 2000)
+            ->where('totalAmount', 2000)
+            ->whereNot('records.0.released_at', null));
+
+    $today = now('Asia/Manila')->toDateString();
+    $this->actingAs($staff, 'web')
+        ->get("/staff/reports/cash-incentive-recipients?from={$today}&to={$today}")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('records', fn ($records) => collect($records)->pluck('full_name')->contains('Zeta, Recipient')
+                && ! collect($records)->pluck('full_name')->contains('Alpha, Recipient')));
+});
+
+test('reverted cash releases are not on the printed recipients list', function () {
+    $staff = makeStaffUser();
+    $youth = makeYouthProfile();
+    $program = paidInProgram($staff, $youth);
+    $beneficiary = CashIncentiveBeneficiary::where('program_id', $program->id)->first();
+
+    $this->actingAs($staff, 'web')
+        ->post("/staff/cash-incentives/{$program->id}/releases/{$beneficiary->id}/revert", ['reason' => 'Wrong student'])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($staff, 'web')
+        ->get('/staff/reports/cash-incentive-recipients?program_id=' . $program->id)
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page->has('records', 0)->where('totalAmount', 0));
+});

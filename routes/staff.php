@@ -112,4 +112,5 @@ Route::middleware(['auth', 'role:staff'])->prefix('staff')->name('staff.')->grou
     Route::get('/reports', [StaffReportController::class, 'index'])->name('reports.index');
     Route::get('/reports/data', [StaffReportController::class, 'data'])->name('reports.data');
     Route::get('/reports/export', [StaffReportController::class, 'export'])->name('reports.export');
+    Route::get('/reports/cash-incentive-recipients', [StaffReportController::class, 'cashIncentiveRecipients'])->name('reports.cash-incentive-recipients');
 });
