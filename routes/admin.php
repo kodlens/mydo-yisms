@@ -63,6 +63,7 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
 
         // Beneficiary Selection & Review
         Route::get('/{program}/eligible-youth', [\App\Http\Controllers\Admin\CashIncentives\AdminCashIncentiveBeneficiaryController::class, 'eligibleYouth'])->name('eligible-youth');
+        Route::get('/{program}/youth/{youth}/event-attendance', [\App\Http\Controllers\Admin\CashIncentives\AdminCashIncentiveBeneficiaryController::class, 'eventAttendance'])->name('youth.event-attendance');
         Route::post('/{program}/beneficiaries/select', [\App\Http\Controllers\Admin\CashIncentives\AdminCashIncentiveBeneficiaryController::class, 'select'])->name('beneficiaries.select');
         Route::post('/{program}/beneficiaries/{beneficiary}/review', [\App\Http\Controllers\Admin\CashIncentives\AdminCashIncentiveBeneficiaryController::class, 'review'])->name('beneficiaries.review');
         Route::delete('/{program}/beneficiaries/{beneficiary}', [\App\Http\Controllers\Admin\CashIncentives\AdminCashIncentiveBeneficiaryController::class, 'destroy'])->name('beneficiaries.destroy');

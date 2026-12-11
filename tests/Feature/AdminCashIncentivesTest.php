@@ -33,7 +33,7 @@ function makeStaffUserForAdminTest(array $overrides = []): User
 
 function makeYouthProfileForAdminTest(array $overrides = []): YouthProfile
 {
-    return YouthProfile::create(array_merge([
+    $youth = YouthProfile::create(array_merge([
         'fname' => 'AdminTest',
         'lname' => 'Youth ' . Str::random(4),
         'email' => 'youth_' . Str::random(6) . '@example.com',
@@ -44,6 +44,11 @@ function makeYouthProfileForAdminTest(array $overrides = []): YouthProfile
         'year' => 2,
         'is_graduated' => false,
     ], $overrides));
+
+    // Programs only accept youth who attended at least one event.
+    giveYouthEventAttendance($youth);
+
+    return $youth;
 }
 
 test('guests and non-admins cannot access admin cash incentive endpoints', function () {

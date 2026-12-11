@@ -2,6 +2,7 @@
 
 namespace App\Services\CashIncentives;
 
+use App\Models\Activity;
 use App\Models\ActivityLog;
 use App\Models\CashIncentiveBeneficiary;
 use App\Models\CashIncentiveProgram;
@@ -14,6 +15,70 @@ use Illuminate\Validation\ValidationException;
 
 class BeneficiarySelectionService
 {
+    /**
+     * Events a youth signed up for or attended, newest first, so staff can
+     * validate their participation before adding them to a program.
+     *
+     * @return array{summary: array<string, int>, events: array<int, array<string, mixed>>}
+     */
+    public function getEventAttendanceHistory(YouthProfile $youth): array
+    {
+        $activities = Activity::query()
+            ->with([
+                'category:id,name',
+                'registrations' => fn ($q) => $q->where('youth_profile_id', $youth->id),
+                'attendances' => fn ($q) => $q->where('youth_profile_id', $youth->id),
+            ])
+            ->where(function ($q) use ($youth) {
+                $q->whereHas('registrations', fn ($r) => $r->where('youth_profile_id', $youth->id))
+                    ->orWhereHas('attendances', fn ($a) => $a->where('youth_profile_id', $youth->id));
+            })
+            ->orderByDesc('starts_at')
+            ->get();
+
+        $events = $activities->map(function (Activity $activity) {
+            $registration = $activity->registrations->first();
+            $attendance = $activity->attendances->first();
+            $hasEnded = $activity->hasEnded();
+
+            // attended | missed (approved, event over, no check-in) | upcoming | not_confirmed
+            $result = match (true) {
+                $attendance !== null => 'attended',
+                $registration?->status !== 'approved' => 'not_confirmed',
+                $activity->status === 'cancelled' => 'event_cancelled',
+                $hasEnded => 'missed',
+                default => 'upcoming',
+            };
+
+            return [
+                'id' => $activity->id,
+                'title' => $activity->title,
+                'category' => $activity->category?->name,
+                'venue_name' => $activity->venue_name,
+                'starts_at' => optional($activity->starts_at)->toIso8601String(),
+                'ends_at' => optional($activity->ends_at)->toIso8601String(),
+                'event_status' => $activity->status,
+                'registration_status' => $registration?->status,
+                'result' => $result,
+                'attended_at' => optional($attendance?->attended_at)->toIso8601String(),
+                'method' => $attendance?->method,
+                'distance_from_venue' => $attendance && $attendance->latitude !== null && $attendance->longitude !== null
+                    ? $activity->distanceFromVenue($attendance->latitude, $attendance->longitude)
+                    : null,
+            ];
+        })->values();
+
+        return [
+            'summary' => [
+                'total' => $events->count(),
+                'attended' => $events->where('result', 'attended')->count(),
+                'missed' => $events->where('result', 'missed')->count(),
+                'upcoming' => $events->where('result', 'upcoming')->count(),
+            ],
+            'events' => $events->all(),
+        ];
+    }
+
     /**
      * Get searchable and filterable pool of eligible youth profiles not yet in this program.
      */
@@ -29,6 +94,12 @@ class BeneficiarySelectionService
         $query = YouthProfile::query()
             ->with(['barangay', 'city', 'province'])
             ->where('is_active', true)
+            // Only youth who have attended at least one MYDO event are eligible.
+            ->whereHas('activityAttendances')
+            ->withCount([
+                'activityAttendances as events_attended_count',
+                'activityRegistrations as events_joined_count' => fn ($q) => $q->where('status', 'approved'),
+            ])
             ->whereDoesntHave('cashIncentiveBeneficiaries', function ($q) use ($program) {
                 $q->where('program_id', $program->id);
             });
@@ -117,6 +188,14 @@ class BeneficiarySelectionService
             }
 
             $youth = YouthProfile::with('barangay')->findOrFail($youthProfileId);
+
+            if (! $youth->activityAttendances()->exists()) {
+                $name = trim("{$youth->fname} {$youth->lname}") ?: 'This youth member';
+
+                throw ValidationException::withMessages([
+                    'youth_profile_id' => "{$name} has not attended any MYDO event yet and cannot be added to this program.",
+                ]);
+            }
 
             // Compute historical educational status snapshot
             $historicalEduStatus = $this->resolveEducationalStatus($youth);

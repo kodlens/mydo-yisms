@@ -60,3 +60,44 @@ function something()
 {
     // ..
 }
+
+/**
+ * Records attendance for the youth at a past event. Cash incentive programs only
+ * accept youth who have attended at least one MYDO event.
+ */
+function giveYouthEventAttendance(App\Models\YouthProfile $youth): App\Models\ActivityAttendance
+{
+    $category = App\Models\ActivityCategory::firstOrCreate(
+        ['slug' => 'attendance-fixture'],
+        ['name' => 'Attendance Fixture', 'slug' => 'attendance-fixture', 'is_active' => true]
+    );
+
+    $activity = App\Models\Activity::create([
+        'activity_category_id' => $category->id,
+        'title' => 'Past Youth Event '.Illuminate\Support\Str::random(6),
+        'slug' => 'past-youth-event-'.Illuminate\Support\Str::lower(Illuminate\Support\Str::random(10)),
+        'description' => 'Fixture event.',
+        'venue_name' => 'Municipal Hall',
+        'starts_at' => now()->subDays(10),
+        'ends_at' => now()->subDays(10)->addHours(3),
+        'requires_registration' => true,
+        'requires_approval' => false,
+        'status' => 'published',
+        'published_at' => now()->subDays(20),
+    ]);
+
+    $registration = App\Models\ActivityRegistration::create([
+        'activity_id' => $activity->id,
+        'youth_profile_id' => $youth->id,
+        'status' => 'approved',
+        'registered_at' => now()->subDays(15),
+    ]);
+
+    return App\Models\ActivityAttendance::create([
+        'activity_id' => $activity->id,
+        'youth_profile_id' => $youth->id,
+        'activity_registration_id' => $registration->id,
+        'method' => 'qr',
+        'attended_at' => now()->subDays(10),
+    ]);
+}

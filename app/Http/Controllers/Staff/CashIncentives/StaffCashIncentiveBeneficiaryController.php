@@ -7,6 +7,7 @@ use App\Http\Requests\CashIncentives\ReviewBeneficiaryRequest;
 use App\Http\Requests\CashIncentives\SelectBeneficiariesRequest;
 use App\Models\CashIncentiveBeneficiary;
 use App\Models\CashIncentiveProgram;
+use App\Models\YouthProfile;
 use App\Services\CashIncentives\BeneficiaryApprovalService;
 use App\Services\CashIncentives\BeneficiarySelectionService;
 use Illuminate\Http\JsonResponse;
@@ -54,10 +55,29 @@ class StaffCashIncentiveBeneficiaryController extends Controller
                 'year_level' => $youth->year,
                 'is_graduated' => (bool) $youth->is_graduated,
                 'educational_status' => $this->selectionService->resolveEducationalStatus($youth),
+                'events_attended_count' => (int) ($youth->events_attended_count ?? 0),
+                'events_joined_count' => (int) ($youth->events_joined_count ?? 0),
             ];
         });
 
         return response()->json($data);
+    }
+
+    /**
+     * Events the youth signed up for or attended, so staff can validate their
+     * participation before adding them to this program.
+     */
+    public function eventAttendance(CashIncentiveProgram $program, YouthProfile $youth): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            'youth' => [
+                'id' => $youth->id,
+                'full_name' => trim(implode(' ', array_filter([$youth->fname, $youth->mname, $youth->lname, $youth->suffix]))),
+                'reference_code' => $youth->reference_code,
+            ],
+            ...$this->selectionService->getEventAttendanceHistory($youth),
+        ]);
     }
 
     /**

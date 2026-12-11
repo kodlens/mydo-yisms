@@ -6,8 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\CashIncentives\StoreCashIncentiveProgramRequest;
 use App\Http\Requests\CashIncentives\UpdateCashIncentiveProgramRequest;
 use App\Models\Barangay;
+use App\Models\CashIncentiveBeneficiary;
 use App\Models\CashIncentiveProgram;
+use App\Models\YouthProfile;
+use App\Services\CashIncentives\BeneficiarySelectionService;
 use App\Services\CashIncentives\ProgramManagementService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -15,7 +19,8 @@ use Inertia\Response;
 class StaffCashIncentiveProgramController extends Controller
 {
     public function __construct(
-        protected ProgramManagementService $programService
+        protected ProgramManagementService $programService,
+        protected BeneficiarySelectionService $selectionService
     ) {}
 
     public function index(Request $request): Response
@@ -127,50 +132,7 @@ class StaffCashIncentiveProgramController extends Controller
             ])
             ->latest('id')
             ->get()
-            ->map(function ($b) use ($program) {
-                $youth = $b->youthProfile;
-                $release = $b->release;
-
-                return [
-                    'id' => $b->id,
-                    'youth_profile_id' => $b->youth_profile_id,
-                    'status' => $b->status,
-                    'selected_at' => $b->selected_at?->format('M d, Y h:i A'),
-                    'selected_by' => $b->selectedBy ? ($b->selectedBy->fname . ' ' . $b->selectedBy->lname) : null,
-                    'reviewed_at' => $b->reviewed_at?->format('M d, Y h:i A'),
-                    'reviewed_by' => $b->reviewedBy ? ($b->reviewedBy->fname . ' ' . $b->reviewedBy->lname) : null,
-                    'rejection_reason' => $b->rejection_reason,
-                    'remarks' => $b->remarks,
-
-                    // Youth demographics
-                    'reference_code' => $youth?->reference_code,
-                    'student_id' => $youth?->student_id,
-                    'full_name' => trim(implode(' ', array_filter([$youth?->fname, $youth?->mname, $youth?->lname, $youth?->suffix]))),
-                    'sex' => $youth?->sex,
-                    'civil_status' => $youth?->civil_status,
-                    'mobile_number' => $youth?->mobile_number,
-                    'email' => $youth?->email,
-                    'monthly_family_income' => $youth?->monthly_family_income,
-                    'barangay' => $b->historical_brgy_name ?: ($youth?->barangay?->brgyDesc ?? 'N/A'),
-                    'school_name' => $b->historical_school_name ?: ($youth?->school_name ?? 'N/A'),
-                    'program' => $b->historical_program ?: ($youth?->program ?? 'N/A'),
-                    'educational_status' => $b->historical_educational_status,
-
-                    // Release info
-                    'release' => $release ? [
-                        'id' => $release->id,
-                        'status' => $release->status,
-                        'amount' => (float) $release->amount,
-                        'scheduled_release_date' => $release->scheduled_release_date?->format('Y-m-d'),
-                        'actual_release_date' => $release->actual_release_date?->format('M d, Y h:i A'),
-                        'acknowledgment_reference' => $release->acknowledgment_reference,
-                        'supporting_document_url' => $release->supporting_document_path ? asset('storage/' . $release->supporting_document_path) : null,
-                        'released_by' => $release->releasedBy ? ($release->releasedBy->fname . ' ' . $release->releasedBy->lname) : null,
-                        'remarks' => $release->remarks,
-                        'cancellation_reason' => $release->cancellation_reason,
-                    ] : null,
-                ];
-            });
+            ->map(fn (CashIncentiveBeneficiary $b) => $this->beneficiaryRow($b));
 
         // Barangays list for filtering
         $barangays = Barangay::select('brgyCode', 'brgyDesc')
@@ -199,6 +161,140 @@ class StaffCashIncentiveProgramController extends Controller
             'beneficiaries' => $beneficiaries,
             'barangays' => $barangays,
         ]);
+    }
+
+    /**
+     * Student list for the program page: every youth who attended at least one
+     * event (plus anyone already in this program), with their beneficiary record
+     * for this program when they have one. Paginated and filtered server-side.
+     */
+    public function students(Request $request, CashIncentiveProgram $program): JsonResponse
+    {
+        $search = trim((string) $request->input('search', ''));
+        $brgyCode = $request->input('brgy_code');
+        $membership = $request->input('membership', 'all');
+        $perPage = max(5, min(50, (int) $request->input('per_page', 10)));
+
+        $inProgram = fn ($q) => $q->where('program_id', $program->id);
+
+        $query = YouthProfile::query()
+            ->where('is_active', true)
+            ->where(function ($q) use ($inProgram) {
+                $q->whereHas('activityAttendances')
+                    ->orWhereHas('cashIncentiveBeneficiaries', $inProgram);
+            })
+            ->with([
+                'barangay',
+                'cashIncentiveBeneficiaries' => fn ($q) => $q->where('program_id', $program->id)->with([
+                    'youthProfile.barangay', 'selectedBy', 'reviewedBy', 'release.releasedBy',
+                ]),
+            ])
+            ->withCount([
+                'activityAttendances as events_attended_count',
+                'activityRegistrations as events_joined_count' => fn ($q) => $q->where('status', 'approved'),
+            ]);
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('lname', 'like', "%{$search}%")
+                    ->orWhere('fname', 'like', "%{$search}%")
+                    ->orWhere('reference_code', 'like', "%{$search}%")
+                    ->orWhere('student_id', 'like', "%{$search}%")
+                    ->orWhere('school_name', 'like', "%{$search}%")
+                    ->orWhereHas('barangay', fn ($b) => $b->where('brgyDesc', 'like', "%{$search}%"));
+            });
+        }
+
+        if (! empty($brgyCode)) {
+            $query->where('brgyCode', $brgyCode);
+        }
+
+        match ($membership) {
+            'in_program' => $query->whereHas('cashIncentiveBeneficiaries', $inProgram),
+            'not_in_program' => $query->whereDoesntHave('cashIncentiveBeneficiaries', $inProgram),
+            'released' => $query->whereHas('cashIncentiveBeneficiaries', fn ($q) => $q->where('program_id', $program->id)
+                ->whereHas('release', fn ($r) => $r->where('status', 'released'))),
+            'pending' => $query->whereHas('cashIncentiveBeneficiaries', fn ($q) => $q->where('program_id', $program->id)
+                ->whereDoesntHave('release', fn ($r) => $r->where('status', 'released'))),
+            default => null,
+        };
+
+        $paginator = $query->orderBy('lname')->orderBy('fname')->paginate($perPage);
+
+        $rows = collect($paginator->items())->map(function (YouthProfile $youth) {
+            $beneficiary = $youth->cashIncentiveBeneficiaries->first();
+
+            return [
+                'youth_profile_id' => $youth->id,
+                'reference_code' => $youth->reference_code,
+                'student_id' => $youth->student_id,
+                'full_name' => trim(implode(' ', array_filter([$youth->fname, $youth->mname, $youth->lname, $youth->suffix]))),
+                'barangay' => $youth->barangay?->brgyDesc ?? 'N/A',
+                'school_name' => $youth->school_name ?: 'N/A',
+                'program' => $youth->program ?: 'N/A',
+                'educational_status' => $this->selectionService->resolveEducationalStatus($youth),
+                'events_attended_count' => (int) $youth->events_attended_count,
+                'events_joined_count' => (int) $youth->events_joined_count,
+                'beneficiary' => $beneficiary ? $this->beneficiaryRow($beneficiary) : null,
+            ];
+        });
+
+        return response()->json([
+            'data' => $rows,
+            'current_page' => $paginator->currentPage(),
+            'last_page' => $paginator->lastPage(),
+            'per_page' => $paginator->perPage(),
+            'total' => $paginator->total(),
+        ]);
+    }
+
+    /**
+     * Shape a beneficiary (with its youth and release) for the program page.
+     */
+    private function beneficiaryRow(CashIncentiveBeneficiary $b): array
+    {
+        $youth = $b->youthProfile;
+        $release = $b->release;
+
+        return [
+            'id' => $b->id,
+            'youth_profile_id' => $b->youth_profile_id,
+            'status' => $b->status,
+            'selected_at' => $b->selected_at?->format('M d, Y h:i A'),
+            'selected_by' => $b->selectedBy ? ($b->selectedBy->fname . ' ' . $b->selectedBy->lname) : null,
+            'reviewed_at' => $b->reviewed_at?->format('M d, Y h:i A'),
+            'reviewed_by' => $b->reviewedBy ? ($b->reviewedBy->fname . ' ' . $b->reviewedBy->lname) : null,
+            'rejection_reason' => $b->rejection_reason,
+            'remarks' => $b->remarks,
+
+            // Youth demographics
+            'reference_code' => $youth?->reference_code,
+            'student_id' => $youth?->student_id,
+            'full_name' => trim(implode(' ', array_filter([$youth?->fname, $youth?->mname, $youth?->lname, $youth?->suffix]))),
+            'sex' => $youth?->sex,
+            'civil_status' => $youth?->civil_status,
+            'mobile_number' => $youth?->mobile_number,
+            'email' => $youth?->email,
+            'monthly_family_income' => $youth?->monthly_family_income,
+            'barangay' => $b->historical_brgy_name ?: ($youth?->barangay?->brgyDesc ?? 'N/A'),
+            'school_name' => $b->historical_school_name ?: ($youth?->school_name ?? 'N/A'),
+            'program' => $b->historical_program ?: ($youth?->program ?? 'N/A'),
+            'educational_status' => $b->historical_educational_status,
+
+            // Release info
+            'release' => $release ? [
+                'id' => $release->id,
+                'status' => $release->status,
+                'amount' => (float) $release->amount,
+                'scheduled_release_date' => $release->scheduled_release_date?->format('Y-m-d'),
+                'actual_release_date' => $release->actual_release_date?->format('M d, Y h:i A'),
+                'acknowledgment_reference' => $release->acknowledgment_reference,
+                'supporting_document_url' => $release->supporting_document_path ? asset('storage/' . $release->supporting_document_path) : null,
+                'released_by' => $release->releasedBy ? ($release->releasedBy->fname . ' ' . $release->releasedBy->lname) : null,
+                'remarks' => $release->remarks,
+                'cancellation_reason' => $release->cancellation_reason,
+            ] : null,
+        ];
     }
 
     public function update(UpdateCashIncentiveProgramRequest $request, CashIncentiveProgram $program)

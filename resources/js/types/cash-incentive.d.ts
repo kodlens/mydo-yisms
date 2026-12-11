@@ -105,4 +105,57 @@ export interface AvailableYouth {
   year_level?: number | null;
   is_graduated: boolean;
   educational_status: string;
+  /** Events this youth has a recorded attendance for (always ≥ 1 in the selection pool). */
+  events_attended_count: number;
+  /** Events this youth has an approved sign-up for. */
+  events_joined_count: number;
+}
+
+/**
+ * One row of the program page's student list: a youth who attended at least one
+ * event, with their beneficiary record for this program when they have one.
+ */
+export interface ProgramStudentRow {
+  youth_profile_id: number;
+  reference_code?: string | null;
+  student_id?: string | null;
+  full_name: string;
+  barangay: string;
+  school_name: string;
+  program: string;
+  educational_status: string;
+  events_attended_count: number;
+  events_joined_count: number;
+  beneficiary: CashIncentiveBeneficiary | null;
+}
+
+export interface ProgramStudentsResponse {
+  data: ProgramStudentRow[];
+  current_page: number;
+  last_page: number;
+  per_page: number;
+  total: number;
+}
+
+/** One row of a youth's event participation, used to validate a candidate. */
+export interface YouthEventParticipation {
+  id: number;
+  title: string;
+  category?: string | null;
+  venue_name: string;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  event_status: string;
+  registration_status?: string | null;
+  result: 'attended' | 'missed' | 'upcoming' | 'not_confirmed' | 'event_cancelled';
+  attended_at?: string | null;
+  method?: 'qr' | 'manual' | 'self_qr' | string | null;
+  distance_from_venue?: number | null;
+}
+
+export interface YouthEventAttendanceResponse {
+  success: boolean;
+  youth: { id: number; full_name: string; reference_code?: string | null };
+  summary: { total: number; attended: number; missed: number; upcoming: number };
+  events: YouthEventParticipation[];
 }

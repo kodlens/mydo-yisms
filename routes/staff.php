@@ -88,7 +88,9 @@ Route::middleware(['auth', 'role:staff'])->prefix('staff')->name('staff.')->grou
         Route::delete('/{program}', [StaffCashIncentiveProgramController::class, 'destroy'])->name('destroy');
 
         // Beneficiary Selection & Review
+        Route::get('/{program}/students', [StaffCashIncentiveProgramController::class, 'students'])->name('students');
         Route::get('/{program}/eligible-youth', [StaffCashIncentiveBeneficiaryController::class, 'eligibleYouth'])->name('eligible-youth');
+        Route::get('/{program}/youth/{youth}/event-attendance', [StaffCashIncentiveBeneficiaryController::class, 'eventAttendance'])->name('youth.event-attendance');
         Route::post('/{program}/beneficiaries/select', [StaffCashIncentiveBeneficiaryController::class, 'select'])->name('beneficiaries.select');
         Route::post('/{program}/beneficiaries/{beneficiary}/review', [StaffCashIncentiveBeneficiaryController::class, 'review'])->name('beneficiaries.review');
         Route::delete('/{program}/beneficiaries/{beneficiary}', [StaffCashIncentiveBeneficiaryController::class, 'destroy'])->name('beneficiaries.destroy');

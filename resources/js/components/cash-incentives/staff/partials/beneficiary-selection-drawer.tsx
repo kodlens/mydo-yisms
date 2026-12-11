@@ -1,3 +1,4 @@
+import YouthEventValidationModal from '@/components/cash-incentives/youth-event-validation-modal';
 import { AvailableYouth, CashIncentiveProgram } from '@/types/cash-incentive';
 import { router } from '@inertiajs/react';
 import {
@@ -5,6 +6,7 @@ import {
   Button,
   Checkbox,
   Drawer,
+  Dropdown,
   Empty,
   Input,
   Pagination,
@@ -20,7 +22,9 @@ import {
   CheckSquare,
   Filter,
   GraduationCap,
+  ListChecks,
   MapPin,
+  MoreVertical,
   Plus,
   RefreshCw,
   Search,
@@ -62,6 +66,8 @@ export default function BeneficiarySelectionDrawer({
   const [selectedSex, setSelectedSex] = useState<string | undefined>(undefined);
 
   const [selectingId, setSelectingId] = useState<number | null>(null);
+  // Youth whose event attendance is being validated in the modal
+  const [validatingYouth, setValidatingYouth] = useState<AvailableYouth | null>(null);
 
   const fetchYouthPool = async (page = 1) => {
     setLoading(true);
@@ -351,7 +357,7 @@ export default function BeneficiarySelectionDrawer({
                 <span className="font-medium text-slate-700">Select All on Page</span>
               </Checkbox>
             )}
-            <span>• Found {total} eligible youth profiles</span>
+            <span>• Found {total} eligible youth who attended at least one event</span>
           </div>
 
           <button
@@ -370,7 +376,7 @@ export default function BeneficiarySelectionDrawer({
             <p className="mt-2 text-xs text-slate-500">Querying registered youth pool...</p>
           </div>
         ) : youthList.length === 0 ? (
-          <Empty description="No youth profiles match your search criteria or all candidates have already been added." />
+          <Empty description="No eligible youth found. Only youth who attended at least one event are listed, and youth already in this program are hidden." />
         ) : (
           <div className="space-y-2.5">
             {youthList.map((youth) => {
@@ -411,6 +417,16 @@ export default function BeneficiarySelectionDrawer({
                         <Tag color="cyan" className="text-[10px] m-0">
                           {youth.educational_status}
                         </Tag>
+                        <Tooltip title="Click to validate which events this youth attended">
+                          <Tag
+                            color="green"
+                            className="text-[10px] m-0 cursor-pointer"
+                            onClick={() => setValidatingYouth(youth)}
+                          >
+                            {youth.events_attended_count} event{youth.events_attended_count === 1 ? '' : 's'} attended
+                            {youth.events_joined_count > 0 && ` / ${youth.events_joined_count} joined`}
+                          </Tag>
+                        </Tooltip>
                       </div>
 
                       <div className="mt-1 flex items-center gap-3 text-xs text-slate-500 flex-wrap">
@@ -429,7 +445,7 @@ export default function BeneficiarySelectionDrawer({
                     </div>
                   </div>
 
-                  <div className="shrink-0 self-end sm:self-center">
+                  <div className="shrink-0 self-end sm:self-center flex items-center gap-1.5">
                     <Button
                       type="primary"
                       disabled={isLimitReached || isThisSelecting || submitting}
@@ -439,6 +455,22 @@ export default function BeneficiarySelectionDrawer({
                     >
                       <Plus size={13} /> Select
                     </Button>
+                    <Dropdown
+                      trigger={['click']}
+                      placement="bottomRight"
+                      menu={{
+                        items: [
+                          {
+                            key: 'validate',
+                            icon: <ListChecks size={14} />,
+                            label: 'Validate event attendance',
+                            onClick: () => setValidatingYouth(youth),
+                          },
+                        ],
+                      }}
+                    >
+                      <Button type="text" shape="circle" icon={<MoreVertical size={15} />} aria-label="More actions" />
+                    </Dropdown>
                   </div>
                 </div>
               );
@@ -458,6 +490,23 @@ export default function BeneficiarySelectionDrawer({
           </div>
         )}
       </div>
+
+      <YouthEventValidationModal
+        open={validatingYouth !== null}
+        onClose={() => setValidatingYouth(null)}
+        url={
+          validatingYouth
+            ? route('staff.cash-incentives.youth.event-attendance', [program.id, validatingYouth.id])
+            : null
+        }
+        youthName={validatingYouth?.full_name}
+        selectDisabled={isLimitReached || submitting || selectingId !== null}
+        onSelect={() => {
+          if (!validatingYouth) return;
+          handleSelectOne(validatingYouth);
+          setValidatingYouth(null);
+        }}
+      />
     </Drawer>
   );
 }

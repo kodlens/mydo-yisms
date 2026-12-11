@@ -24,7 +24,7 @@ function makeStaffUser(array $overrides = []): User
 
 function makeYouthProfile(array $overrides = []): YouthProfile
 {
-    return YouthProfile::create(array_merge([
+    $youth = YouthProfile::create(array_merge([
         'fname' => 'Juan',
         'lname' => 'Dela Cruz ' . Str::random(4),
         'email' => 'youth_' . Str::random(6) . '@example.com',
@@ -35,6 +35,11 @@ function makeYouthProfile(array $overrides = []): YouthProfile
         'year' => 3,
         'is_graduated' => false,
     ], $overrides));
+
+    // Programs only accept youth who attended at least one event.
+    giveYouthEventAttendance($youth);
+
+    return $youth;
 }
 
 test('guests and youth cannot access staff cash incentive endpoints', function () {
@@ -462,4 +467,138 @@ test('reports summary returns accurate metrics and export CSV works', function (
         ->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
 
     expect($csvRes->streamedContent())->toContain('PAYROLL-888');
+});
+
+// --- Event attendance requirement & validation ------------------------------
+
+function makeEventProgram(): CashIncentiveProgram
+{
+    return CashIncentiveProgram::create([
+        'code' => 'CIP-EVT-' . Str::upper(Str::random(5)),
+        'title' => 'Event Participation Grant',
+        'funding_year' => 2026,
+        'amount_per_beneficiary' => 2000,
+        'allocated_budget' => 200000,
+        'max_beneficiaries' => 100,
+        'status' => 'active',
+    ]);
+}
+
+test('eligible youth pool only lists youth who attended at least one event', function () {
+    $staff = makeStaffUser();
+    $program = makeEventProgram();
+
+    $attendee = makeYouthProfile(['fname' => 'Attendee', 'lname' => 'Uno']);
+    $nonAttendee = YouthProfile::create([
+        'fname' => 'Absent',
+        'lname' => 'Dos',
+        'email' => 'absent_' . Str::random(6) . '@example.com',
+        'password' => bcrypt('password'),
+        'is_active' => true,
+    ]);
+
+    $response = $this->actingAs($staff, 'web')
+        ->getJson("/staff/cash-incentives/{$program->id}/eligible-youth?per_page=100")
+        ->assertOk();
+
+    $ids = collect($response->json('data'))->pluck('id');
+    expect($ids)->toContain($attendee->id)->not->toContain($nonAttendee->id);
+
+    $row = collect($response->json('data'))->firstWhere('id', $attendee->id);
+    expect($row['events_attended_count'])->toBe(1);
+});
+
+test('youth who never attended an event cannot be selected into a program', function () {
+    $staff = makeStaffUser();
+    $program = makeEventProgram();
+    $nonAttendee = YouthProfile::create([
+        'fname' => 'Absent',
+        'lname' => 'Tres',
+        'email' => 'absent_' . Str::random(6) . '@example.com',
+        'password' => bcrypt('password'),
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($staff, 'web')
+        ->post("/staff/cash-incentives/{$program->id}/beneficiaries/select", ['youth_profile_id' => $nonAttendee->id])
+        ->assertSessionHasErrors('youth_profile_id');
+
+    $this->assertDatabaseMissing('cash_incentive_beneficiaries', [
+        'program_id' => $program->id,
+        'youth_profile_id' => $nonAttendee->id,
+    ]);
+});
+
+test('staff can validate a youth event attendance history', function () {
+    $staff = makeStaffUser();
+    $program = makeEventProgram();
+    $youth = makeYouthProfile(); // attended one past event
+
+    // A second past event the youth signed up for but missed
+    $category = \App\Models\ActivityCategory::firstOrCreate(['slug' => 'attendance-fixture'], ['name' => 'Attendance Fixture', 'slug' => 'attendance-fixture', 'is_active' => true]);
+    $missed = \App\Models\Activity::create([
+        'activity_category_id' => $category->id,
+        'title' => 'Missed Seminar',
+        'slug' => 'missed-seminar-' . Str::lower(Str::random(6)),
+        'description' => 'Fixture.',
+        'venue_name' => 'Gym',
+        'starts_at' => now()->subDays(3),
+        'ends_at' => now()->subDays(3)->addHours(2),
+        'requires_registration' => true,
+        'requires_approval' => false,
+        'status' => 'published',
+        'published_at' => now()->subDays(9),
+    ]);
+    \App\Models\ActivityRegistration::create([
+        'activity_id' => $missed->id,
+        'youth_profile_id' => $youth->id,
+        'status' => 'approved',
+        'registered_at' => now()->subDays(5),
+    ]);
+
+    $response = $this->actingAs($staff, 'web')
+        ->getJson("/staff/cash-incentives/{$program->id}/youth/{$youth->id}/event-attendance")
+        ->assertOk()
+        ->assertJsonPath('summary.total', 2)
+        ->assertJsonPath('summary.attended', 1)
+        ->assertJsonPath('summary.missed', 1);
+
+    $missedRow = collect($response->json('events'))->firstWhere('id', $missed->id);
+    expect($missedRow['result'])->toBe('missed')
+        ->and($missedRow['registration_status'])->toBe('approved');
+});
+
+test('program student list shows youth who attended an event with their program status', function () {
+    $staff = makeStaffUser();
+    $program = makeEventProgram();
+
+    $inProgram = makeYouthProfile(['fname' => 'Inside', 'lname' => 'Programa']);
+    $notInProgram = makeYouthProfile(['fname' => 'Outside', 'lname' => 'Programa']);
+    $neverAttended = YouthProfile::create([
+        'fname' => 'Never',
+        'lname' => 'Programa',
+        'email' => 'never_' . Str::random(6) . '@example.com',
+        'password' => bcrypt('password'),
+        'is_active' => true,
+    ]);
+
+    $this->actingAs($staff, 'web')
+        ->post("/staff/cash-incentives/{$program->id}/beneficiaries/select", ['youth_profile_id' => $inProgram->id])
+        ->assertSessionHasNoErrors();
+
+    $rows = collect($this->actingAs($staff, 'web')
+        ->getJson("/staff/cash-incentives/{$program->id}/students?search=Programa")
+        ->assertOk()
+        ->json('data'))->keyBy('youth_profile_id');
+
+    expect($rows->keys()->all())->toContain($inProgram->id, $notInProgram->id)->not->toContain($neverAttended->id)
+        ->and($rows[$inProgram->id]['beneficiary'])->not->toBeNull()
+        ->and($rows[$notInProgram->id]['beneficiary'])->toBeNull()
+        ->and($rows[$notInProgram->id]['events_attended_count'])->toBe(1);
+
+    // Membership filter
+    $notInIds = collect($this->actingAs($staff, 'web')
+        ->getJson("/staff/cash-incentives/{$program->id}/students?search=Programa&membership=not_in_program")
+        ->json('data'))->pluck('youth_profile_id');
+    expect($notInIds->all())->toBe([$notInProgram->id]);
 });
