@@ -1,4 +1,5 @@
 import { Youth } from '@/types';
+import ProofOfIncomePreview from '@/components/proof-of-income-preview';
 import { EyeOutlined, LockOutlined } from '@ant-design/icons';
 import { router } from '@inertiajs/react';
 import {
@@ -46,6 +47,7 @@ export type ExtendedYouth = Youth & {
   school_address?: string | null;
   student_id?: string | null;
   school_id_path?: string | null;
+  proof_of_income_path?: string | null;
   is_graduated?: boolean;
   scholarship_applications?: ScholarshipApplicationItem[];
 };
@@ -450,6 +452,9 @@ export default function AdminYouthProfileDrawer({ open, onClose, youth, onUpdate
               </Descriptions.Item>
               <Descriptions.Item label="Monthly Family Income" span={2}>
                 {formatCurrency(youth.monthly_family_income)}
+              </Descriptions.Item>
+              <Descriptions.Item label="Proof of Income" span={2}>
+                <ProofOfIncomePreview path={youth.proof_of_income_path} alt={`${fullName} Proof of Income`} />
               </Descriptions.Item>
             </Descriptions>
           </section>

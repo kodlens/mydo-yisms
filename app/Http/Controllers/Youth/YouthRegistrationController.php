@@ -25,10 +25,11 @@ class YouthRegistrationController extends Controller
     {
         $validated = $req->validated();
         $filename = basename((string) data_get($req->input('school_id'), '0.response.filename'));
+        $incomeFilename = basename((string) data_get($req->input('proof_of_income'), '0.response.filename'));
 
-        unset($validated['school_id']);
+        unset($validated['school_id'], $validated['proof_of_income']);
 
-        DB::transaction(function () use ($validated, $filename) {
+        DB::transaction(function () use ($validated, $filename, $incomeFilename) {
             $youth = YouthProfile::create([
                 ...$validated,
                 'password' => Hash::make($validated['password']),
@@ -51,8 +52,15 @@ class YouthRegistrationController extends Controller
                 throw new \RuntimeException('Failed to store uploaded School ID image.');
             }
 
+            $incomeDestination = "{$directory}/proof_of_income_{$incomeFilename}";
+
+            if (! $disk->move("temp/{$incomeFilename}", $incomeDestination)) {
+                throw new \RuntimeException('Failed to store uploaded Proof of Income document.');
+            }
+
             $youth->update([
                 'school_id_path' => $destination,
+                'proof_of_income_path' => $incomeDestination,
             ]);
         });
 

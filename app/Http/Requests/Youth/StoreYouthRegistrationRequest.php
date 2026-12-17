@@ -85,6 +85,7 @@ class StoreYouthRegistrationRequest extends FormRequest
             'guardian_name' => ['required', 'string', 'max:255'],
             'guardian_contact_number' => ['required', 'string', 'max:30', 'regex:/^09[0-9]{9}$/'],
             'monthly_family_income' => ['required', 'numeric', 'min:0', 'max:99999999.99'],
+            'proof_of_income' => ['required', 'array', 'min:1'],
         ];
     }
 
@@ -128,6 +129,22 @@ class StoreYouthRegistrationRequest extends FormRequest
                         $validator->errors()->add('school_id', 'The uploaded School ID must strictly be a PNG, JPG, or JPEG image.');
                     }
                 }
+
+                $incomeFilename = basename((string) data_get($this->input('proof_of_income'), '0.response.filename'));
+                $incomeTempPath = "temp/{$incomeFilename}";
+
+                if ($incomeFilename === '' || ! $disk->exists($incomeTempPath)) {
+                    $validator->errors()->add('proof_of_income', 'Uploading your Proof of Income (PDF, PNG, JPG, or JPEG) is required to complete registration.');
+                } else {
+                    $ext = strtolower(pathinfo($incomeFilename, PATHINFO_EXTENSION));
+                    $mime = $disk->mimeType($incomeTempPath);
+                    $validExt = in_array($ext, ['pdf', 'png', 'jpg', 'jpeg'], true);
+                    $validMime = in_array($mime, ['application/pdf', 'image/png', 'image/jpeg'], true);
+
+                    if (! $validExt || ! $validMime) {
+                        $validator->errors()->add('proof_of_income', 'The uploaded Proof of Income must be a PDF, PNG, JPG, or JPEG file.');
+                    }
+                }
             },
         ];
     }
@@ -148,6 +165,7 @@ class StoreYouthRegistrationRequest extends FormRequest
             'citymunCode' => 'city / municipality',
             'brgyCode' => 'barangay',
             'school_id' => 'School ID image',
+            'proof_of_income' => 'Proof of Income',
             'previous_semester_gwa' => 'GWA for previous semester',
         ];
     }
@@ -164,6 +182,8 @@ class StoreYouthRegistrationRequest extends FormRequest
             'birth_date.after_or_equal' => 'The applicant must not be older than 30 years old.',
             'school_id.required' => 'Uploading your School ID image (PNG, JPG, or JPEG) is required for registration.',
             'school_id.min' => 'Uploading your School ID image (PNG, JPG, or JPEG) is required for registration.',
+            'proof_of_income.required' => 'Uploading your Proof of Income (PDF, PNG, JPG, or JPEG) is required for registration.',
+            'proof_of_income.min' => 'Uploading your Proof of Income (PDF, PNG, JPG, or JPEG) is required for registration.',
         ];
     }
 }

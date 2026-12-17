@@ -49,6 +49,7 @@ class YouthProfile extends Authenticatable
         'cog_path',
         'cedula_path',
         'school_id_path',
+        'proof_of_income_path',
         'psa_path',
         'password',
         'role',

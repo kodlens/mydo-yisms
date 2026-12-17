@@ -21,6 +21,7 @@ import {
   BookOpen,
   Building2,
   ClipboardList,
+  FileText,
   GraduationCap,
   Home,
   IdCard,
@@ -65,6 +66,7 @@ type YouthRegistrationForm = {
   guardian_name: string;
   guardian_contact_number: string;
   monthly_family_income: number;
+  proof_of_income: UploadFile[];
 };
 
 const sexOptions = [
@@ -122,6 +124,7 @@ export default function YouthRegisterPage({ xToken }: { xToken: string }) {
     guardian_name: '',
     guardian_contact_number: '',
     monthly_family_income: 0,
+    proof_of_income: [],
   };
 
   const idUploadProps: UploadProps = {
@@ -195,6 +198,69 @@ export default function YouthRegisterPage({ xToken }: { xToken: string }) {
     },
   };
 
+  // Proof of income is often a scanned PDF (ITR, payslip, certificate of indigency),
+  // so unlike the School ID it accepts PDF as well as images.
+  const incomeUploadProps: UploadProps = {
+    name: 'upload',
+    action: '/temp-upload',
+    headers: {
+      'X-CSRF-TOKEN': xToken,
+    },
+    listType: 'picture',
+    maxCount: 1,
+    accept: '.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg',
+    beforeUpload: (file) => {
+      const allowedMimeTypes = ['application/pdf', 'image/png', 'image/jpeg'];
+      const hasValidExtension = /\.(pdf|png|jpe?g)$/i.test(file.name);
+      const isAllowedType = allowedMimeTypes.includes(file.type) && hasValidExtension;
+      const isUnder5MB = file.size / 1024 / 1024 <= 5;
+
+      if (!isAllowedType) {
+        notification.error({
+          message: `${file.name} is not an allowed file format`,
+          placement: 'topRight',
+          description: 'Please upload a PDF, PNG, JPG, or JPEG file.',
+        });
+      }
+
+      if (!isUnder5MB) {
+        notification.error({
+          message: `${file.name} is too large`,
+          placement: 'topRight',
+          description: 'Please upload a file not greater than 5MB.',
+        });
+      }
+
+      return (isAllowedType && isUnder5MB) || Upload.LIST_IGNORE;
+    },
+    onChange(info) {
+      if (info.file.status === 'done') {
+        setErrors((prev) => {
+          const next = { ...prev };
+          delete next.proof_of_income;
+          return next;
+        });
+        notification.success({
+          message: 'Proof of Income uploaded',
+          description: `${info.file.name} uploaded successfully.`,
+          placement: 'topRight',
+        });
+      } else if (info.file.status === 'error') {
+        notification.error({
+          message: `${info.file.name} upload failed`,
+          description: 'Please upload a valid PDF, PNG, JPG, or JPEG file (max 5MB).',
+          placement: 'topRight',
+        });
+      }
+    },
+    onRemove(file) {
+      const filename = file.response?.filename;
+      if (filename) {
+        axios.post('/temp-remove/' + filename).catch(() => {});
+      }
+    },
+  };
+
   // const sampleData = {
   //   email: 'shen@mail.test',
   //   password: 'password123',
@@ -236,6 +302,7 @@ export default function YouthRegisterPage({ xToken }: { xToken: string }) {
       program: values.program.trim(),
       year: values.year,
       school_id: values.school_id,
+      proof_of_income: values.proof_of_income,
       is_graduated: false,
     };
 
@@ -816,6 +883,56 @@ export default function YouthRegisterPage({ xToken }: { xToken: string }) {
                           />
                         </Form.Item>
                       </div>
+                    </div>
+
+                    <div>
+                      <Form.Item
+                        name="proof_of_income"
+                        label={
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
+                            <FileText className="h-4 w-4 text-emerald-700" />
+                            Proof of Income (Required — PDF, PNG, JPG, JPEG)
+                          </span>
+                        }
+                        extra="e.g. ITR, payslip, Certificate of Employment with salary, or Certificate of Indigency / No Income."
+                        valuePropName="fileList"
+                        getValueFromEvent={(e) => {
+                          if (Array.isArray(e)) return e;
+                          return e?.fileList;
+                        }}
+                        validateStatus={errors.proof_of_income ? 'error' : undefined}
+                        help={errors.proof_of_income ? errors.proof_of_income[0] : undefined}
+                        rules={[
+                          {
+                            required: true,
+                            validator: async (_, fileList: UploadFile[] | undefined) => {
+                              if (!fileList || fileList.length === 0) {
+                                return Promise.reject(new Error('Proof of Income upload is required.'));
+                              }
+                              const file = fileList[0];
+                              if (file.status === 'uploading') {
+                                return Promise.reject(new Error('Please wait for your Proof of Income to finish uploading.'));
+                              }
+                              if (file.status === 'error' || !file.response?.filename) {
+                                return Promise.reject(new Error('Please upload a valid Proof of Income (PDF, PNG, JPG, or JPEG).'));
+                              }
+                              return Promise.resolve();
+                            },
+                          },
+                        ]}
+                      >
+                        <Upload.Dragger {...incomeUploadProps}>
+                          <div className="flex flex-col items-center py-4 text-center">
+                            <UploadCloud className="mb-2.5 h-8 w-8 text-emerald-700" />
+                            <p className="text-sm font-semibold text-slate-800">
+                              Click or drag your Proof of Income here to upload
+                            </p>
+                            <p className="mt-1 text-xs text-slate-500">
+                              <strong>PDF, PNG, JPG, or JPEG</strong> only (max 5MB) · Required for evaluation
+                            </p>
+                          </div>
+                        </Upload.Dragger>
+                      </Form.Item>
                     </div>
                   </FormSection>
 

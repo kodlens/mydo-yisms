@@ -87,6 +87,7 @@ export interface Youth extends User {
     cog_path?: string | null;
     cedula_path?: string | null;
     school_id_path?: string | null;
+    proof_of_income_path?: string | null;
     psa_path?: string | null;
     status?: 'pending' | 'approved' | 'rejected' | string | null;
     registration_status?: string | null;
