@@ -75,7 +75,7 @@ class SkDashboardController extends Controller
 
         $upcomingActivities = Activity::with('category:id,name')
             ->where('status', 'published')
-            ->where('published_at', '<=', now('UTC'))
+            ->where('published_at', '<=', now())
             ->withCount(['skEvidences as my_evidence_count' => function ($q) use ($ownerColumn, $user) {
                 $q->where($ownerColumn, $user->id);
             }])

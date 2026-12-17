@@ -50,7 +50,7 @@ class YouthDashboardController extends Controller
 
         $upcomingActivities = Activity::with('category:id,name')
             ->where('status', 'published')
-            ->where('ends_at', '>', now('UTC'))
+            ->where('ends_at', '>', now())
             ->withExists(['registrations as has_joined' => function ($q) use ($user) {
                 $q->where('youth_profile_id', $user->id)->whereIn('status', ['pending', 'approved']);
             }])

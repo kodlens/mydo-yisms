@@ -45,8 +45,8 @@ class YouthEventActivitiyController extends Controller
             }]);
 
         $activities = (clone $query)->where('status', 'published')
-            ->where('published_at', '<=', now('UTC'))
-            ->where('ends_at', '>', now('UTC'))
+            ->where('published_at', '<=', now())
+            ->where('ends_at', '>', now())
             ->whereHas('category', fn ($query) => $query->where('is_active', true))
             ->orderBy('starts_at')
             ->orderBy('id')
@@ -54,7 +54,7 @@ class YouthEventActivitiyController extends Controller
 
         $myActivities = (clone $query)
             ->whereIn('status', ['published', 'cancelled', 'archived'])
-            ->where('published_at', '<=', now('UTC'))
+            ->where('published_at', '<=', now())
             ->whereHas('registrations', function ($query) {
                 $query->where('youth_profile_id', auth('youth')->id())
                     ->whereIn('status', ['pending', 'approved', 'rejected', 'cancelled']);
@@ -132,7 +132,7 @@ class YouthEventActivitiyController extends Controller
                 return;
             }
 
-            $now = now('UTC');
+            $now = now();
             if ($activity->status !== 'published' || ! $activity->published_at || $activity->published_at > $now
                 || ! $activity->category->is_active || ! $activity->requires_registration) {
                 throw ValidationException::withMessages(['activity' => 'This activity is not available for registration.']);
@@ -196,7 +196,7 @@ class YouthEventActivitiyController extends Controller
             }
 
             // Lock 2: Once activity officially starts or closes, cancellation is disabled
-            $now = now('UTC');
+            $now = now();
             if (! in_array($registration->status, ['pending', 'approved'])
                 || $activity->starts_at <= $now || $activity->ends_at <= $now
                 || ($activity->registration_closes_at && $activity->registration_closes_at <= $now)) {

@@ -24,7 +24,7 @@ class SkEventActivityController extends Controller
 
         $activities = Activity::with('category:id,name')
             ->where('status', 'published')
-            ->where('published_at', '<=', now('UTC'))
+            ->where('published_at', '<=', now())
             ->whereHas('category', fn ($q) => $q->where('is_active', true))
             ->with(['skEvidences' => function ($q) use ($ownerColumn, $user) {
                 $q->where($ownerColumn, $user->id)->latest();

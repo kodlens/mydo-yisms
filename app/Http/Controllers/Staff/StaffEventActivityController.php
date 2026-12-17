@@ -167,8 +167,16 @@ class StaffEventActivityController extends Controller
             Activity::where('is_featured', true)->update(['is_featured' => false]);
         }
 
+        $attributes = $this->attributesFrom($validated);
+
+        // Stamp the publish time when an activity is created already live, otherwise
+        // published_at stays null and youth never see it.
+        if ($attributes['status'] === 'published') {
+            $attributes['published_at'] = now();
+        }
+
         $activity = Activity::create([
-            ...$this->attributesFrom($validated),
+            ...$attributes,
             'created_by' => $request->user()?->id,
         ]);
 

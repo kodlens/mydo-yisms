@@ -146,7 +146,7 @@ class ActivityAttendanceService
                 'activity_registration_id' => $registration->id,
                 'recorded_by' => $recordedBy->id,
                 'method' => in_array($method, ['qr', 'manual'], true) ? $method : 'manual',
-                'attended_at' => now('UTC'),
+                'attended_at' => now(),
                 'remarks' => trim((string) $remarks) ?: null,
             ]);
 
@@ -235,7 +235,7 @@ class ActivityAttendanceService
                 'activity_registration_id' => $registration->id,
                 'recorded_by' => null,
                 'method' => ActivityAttendance::METHOD_SELF_QR,
-                'attended_at' => now('UTC'),
+                'attended_at' => now(),
                 'remarks' => null,
                 'latitude' => $latitude,
                 'longitude' => $longitude,

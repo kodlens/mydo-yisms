@@ -452,9 +452,9 @@ class StaffActivityAttendanceController extends Controller
                     'activity_id' => $lockedActivity->id,
                     'youth_profile_id' => $youth->id,
                     'status' => 'approved',
-                    'registered_at' => now('UTC'),
+                    'registered_at' => now(),
                     'reviewed_by' => $actor?->id,
-                    'reviewed_at' => now('UTC'),
+                    'reviewed_at' => now(),
                 ]);
             } elseif ($registration->status !== 'approved') {
                 $registration->update([
@@ -462,7 +462,7 @@ class StaffActivityAttendanceController extends Controller
                     'cancelled_at' => null,
                     'rejection_reason' => null,
                     'reviewed_by' => $actor?->id,
-                    'reviewed_at' => now('UTC'),
+                    'reviewed_at' => now(),
                 ]);
             }
 
@@ -479,7 +479,7 @@ class StaffActivityAttendanceController extends Controller
                         'activity_registration_id' => $registration->id,
                         'recorded_by' => $actor?->id,
                         'method' => 'manual',
-                        'attended_at' => now('UTC'),
+                        'attended_at' => now(),
                         'remarks' => trim((string) ($validated['remarks'] ?? '')) ?: 'Manually added via Youth Directory',
                     ]);
 
@@ -549,9 +549,9 @@ class StaffActivityAttendanceController extends Controller
             if ($registration && $registration->status !== 'cancelled') {
                 $registration->update([
                     'status' => 'cancelled',
-                    'cancelled_at' => now('UTC'),
+                    'cancelled_at' => now(),
                     'reviewed_by' => $actor?->id,
-                    'reviewed_at' => now('UTC'),
+                    'reviewed_at' => now(),
                 ]);
             }
         }
